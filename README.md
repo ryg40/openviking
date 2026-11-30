@@ -57,7 +57,7 @@ The private branch `local-dev` keeps upstream history and merges release tags.
 The public branch `portable` contains the source files without upstream or private development history.
 Host values such as the domain, the ingress network and the container name stay out of Git ([host configuration](docs/host-configuration.md)).
 
-Tools: Git 2.24 or later, Docker with Compose v2 and Buildx 0.19 or later, Node 24 or later, `sh`, `python3`.
+Tools: Git 2.24 or later, Docker with Compose v2 and Buildx 0.19 or later, Node 24 or later, `sh`, `python3`, and the scanner binary `betterleaks` ([secret handling](docs/secret-handling.md#scanner)).
 Tested with Git 2.39.5, Compose 5.5.0 and Buildx 0.36.1; not verified: the minimum versions.
 
 ```sh
@@ -73,7 +73,7 @@ docker compose up -d                     # never --build or --pull
 docker compose ps                        # wait for healthy
 python3 scripts/verify.py http://127.0.0.1:1933
 sh tests/test_image.sh openviking:local
-docker pull "$(sed -n 's/^GITLEAKS_IMAGE=${GITLEAKS_IMAGE:-\(.*\)}$/\1/p' scripts/scan.sh)"
+betterleaks version
 sh scripts/scan.sh tree
 ```
 

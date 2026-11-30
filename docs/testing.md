@@ -12,7 +12,7 @@ Run the tests in a clean worktree, not in a checkout that holds live `data/`. `t
 | Test | Command | Needs | What it checks |
 | --- | --- | --- | --- |
 | Remotes | `sh tests/test_setup_remotes.sh` | Git | `scripts/setup-remotes.sh` and `scripts/fetch-upstream.sh` against a local bare repository. `TEST_NETWORK=1` also fetches one tag from GitHub. |
-| Scan | `sh tests/test_scan.sh` | Docker, the scanner image | `scripts/scan.sh`, the hooks and `scripts/install-hooks.sh` in temporary repositories, with negative controls. No network. It takes several minutes. |
+| Scan | `sh tests/test_scan.sh` | The scanner binary | `scripts/scan.sh`, the hooks and `scripts/install-hooks.sh` in temporary repositories, with negative controls. No network. It takes several minutes. |
 | Public check | `sh tests/test_public_check.sh` | Git, POSIX `sh`, Python 3 | Word classes, document references, freshness, pins, tree rules, upstream maps and pushed-object hook checks in temporary repositories. No network or container. |
 | Promotion | `sh tests/test_promotion.sh` | Git, POSIX `sh`, Python 3 | The commit definition and `scripts/promote.sh` in temporary repositories with local bare remotes. Scanner stubs check the order and history ranges. One fixture uses the real public check and pre-push hook; its scanner stays stubbed. Checks cover commits, tags, refusals, pinned pushes, plans and remote audits. No network or container. |
 | Workflows | `sh tests/test_workflows.sh` | Git, POSIX `sh`, Python 3 | The strict YAML subset, run lines, pinned actions and build conditions, with negative controls. No YAML package, network or job execution. |
@@ -33,10 +33,10 @@ Environment of the tests:
 | `tests/test_compose.sh` | `OPENVIKING_IMAGE`, `COMPOSE_TEST_PROJECT`, `COMPOSE_TEST_DIR`, `HEALTH_TIMEOUT` | `openviking:local`, `openviking-compose-test`, a new temporary directory, 240 |
 | `tests/test_setup_remotes.sh` | `TEST_NETWORK` | off |
 
-The scanner image for `tests/test_scan.sh` and `scripts/scan.sh`:
+The scanner binary for `tests/test_scan.sh` and `scripts/scan.sh` ([install steps](secret-handling.md#scanner)):
 
 ```sh
-docker pull "$(sed -n 's/^GITLEAKS_IMAGE=${GITLEAKS_IMAGE:-\(.*\)}$/\1/p' scripts/scan.sh)"
+betterleaks version
 ```
 
 A full image test:

@@ -78,7 +78,7 @@ Not verified: the cause of that difference.
 Not verified: the time of a cold or complete build job, of an upstream tag qualification, and of each job on other hardware.
 
 The Docker daemon must see the checkout and temporary directories at the same absolute paths as the job.
-This includes a Docker-in-Docker setup; the scanner and runtime tests use bind mounts.
+This includes a Docker-in-Docker setup; the runtime tests use bind mounts.
 The Compose test runs verification inside the service container, so runners that use the Docker socket do not need the published port.
 A working `act_runner` 0.6.1 setup enables `bind_workdir`, puts the workspace parent on the host and binds the temporary directory at the same path.
 That version mounts its Unix `docker_host` socket into the job container itself.
@@ -98,8 +98,8 @@ Use repository approval controls and disposable runners for untrusted contributi
 | Endpoint | Purpose |
 | --- | --- |
 | The runner's Git server | Checkout and full history |
-| `github.com`, `api.github.com`, GitHub action and release download endpoints | Pinned actions, source-defined upstream tags, update release notes and the Node runtime when the runner cache lacks it |
-| Docker Hub | The source-defined scanner image, base images and Dockerfile frontend |
+| `github.com`, `api.github.com`, GitHub action and release download endpoints | Pinned actions, the Betterleaks archive, source-defined upstream tags, update release notes and the Node runtime when the runner cache lacks it |
+| Docker Hub | The base images and Dockerfile frontend |
 | `deb.debian.org` | Debian packages during image build |
 | `registry.npmjs.org` | Studio and extension dependencies |
 | `pypi.org`, `files.pythonhosted.org` | Python dependencies and uv |
@@ -328,10 +328,10 @@ Do not use a checkout that holds a live service's state.
    test "$(git rev-parse --is-shallow-repository)" = false
    ```
 
-2. Download the scanner selected by the source file.
+2. Check the scanner binary. [Secret handling](secret-handling.md#scanner) gives the install steps.
 
    ```sh
-   docker pull "$(sed -n 's/^GITLEAKS_IMAGE=${GITLEAKS_IMAGE:-\(.*\)}$/\1/p' scripts/scan.sh)"
+   betterleaks version
    ```
 
 3. Set the scan ref from the branch or tag under test. The runner supplies this value automatically.
@@ -389,7 +389,7 @@ sh scripts/setup-remotes.sh
 sh scripts/fetch-upstream.sh "$(awk -F '\t' '$1 == "tag" { print $2 }' scripts/upstream-base)"
 ```
 
-Download the scanner with the fast-stage command, then run its longer controls:
+Check the scanner with the fast-stage command, then run its longer controls:
 
 ```sh
 sh tests/test_scan.sh

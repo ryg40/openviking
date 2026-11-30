@@ -44,9 +44,8 @@ def candidate(record):
         )
         target, branch = name + "=" + latest, "topic/pin-base-digest"
     elif kind == "scanner":
-        match = re.fullmatch(r"[^@\s]+:(v[0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?)@sha256:[0-9a-f]{64}", latest)
-        require(match, "invalid scanner candidate")
-        target, branch = match[1], "topic/pin-scanner"
+        require(re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?", latest), "invalid scanner candidate")
+        target, branch = latest, "topic/pin-scanner"
     else:
         require(
             kind == "uv" and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?", latest),

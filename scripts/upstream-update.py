@@ -17,7 +17,7 @@ from pathlib import Path, PurePosixPath
 
 UPSTREAM = "https://github.com/volcengine/OpenViking.git"
 RELEASES = "https://api.github.com/repos/volcengine/OpenViking/releases"
-SCANNER = "https://github.com/gitleaks/gitleaks.git"
+SCANNER = "https://github.com/betterleaks/betterleaks.git"
 UV = "https://pypi.org/pypi/uv/json"
 TAG = re.compile(r"v([0-9]+)\.([0-9]+)\.([0-9]+)(?:\.([0-9]+))?\Z")
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
@@ -95,7 +95,7 @@ def pins(repo):
     args = dict(re.findall(r"^ARG (\w+)=(.+)$", dockerfile, re.M))
     tag = re.search(r"^tag\t([^\t]+)\t([0-9a-f]{40})$",
                     (repo / "scripts/upstream-base").read_text(), re.M)
-    scanner = re.search(r"^GITLEAKS_IMAGE=\$\{GITLEAKS_IMAGE:-([^}]+)\}",
+    scanner = re.search(r"^BETTERLEAKS_VERSION=([0-9.]+)$",
                         (repo / "scripts/scan.sh").read_text(), re.M)
     frontend = re.search(r"^# syntax=([^@\s]+)@(sha256:[0-9a-f]{64})$", dockerfile, re.M)
     uv = re.search(r"uv==([0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?)( (?:--hash=sha256:[0-9a-f]{64} ?)+)", dockerfile)
@@ -108,7 +108,7 @@ def pins(repo):
     if any(not DIGEST.fullmatch(pin["digest"]) for pin in images.values()):
         raise UpdateError("invalid pinned image digest")
     return {"upstream": tag[1], "commit": tag[2], "images": images,
-            "scanner": scanner[1], "uv": uv[1]}
+            "scanner": "v" + scanner[1], "uv": uv[1]}
 
 
 def remote_tags(runner, url):
@@ -153,10 +153,8 @@ def detect(repo, runner, fetch=fetch_json):
     def scanner_query():
         stable = [tag for tag in remote_tags(runner, SCANNER) if TAG.fullmatch(tag)]
         latest = max(stable, key=version)
-        image = pinned["scanner"].split(":", 1)[0] + ":" + latest
-        value = image + "@" + image_digest(runner, image)
-        return value, value != pinned["scanner"]
-    add("scanner", "gitleaks", pinned["scanner"], scanner_query)
+        return latest, version(latest) > version(pinned["scanner"])
+    add("scanner", "betterleaks", pinned["scanner"], scanner_query)
     def uv_query():
         value = fetch(UV)["info"]["version"]
         return value, version("v" + value) > version("v" + pinned["uv"])
@@ -332,14 +330,11 @@ def patch_pin(clone, kind, target, runner, fetch):
         dockerfile.write_text(text)
     elif kind == "scanner":
         version(target)
-        image = current["scanner"].split(":", 1)[0] + ":" + target
-        new = image + "@" + image_digest(runner, image)
         script = clone / "scripts/scan.sh"
-        content = script.read_text().replace(current["scanner"], new)
-        content = re.sub(
-            r"^GITLEAKS_VERSION=.*$", "GITLEAKS_VERSION=" + target, content, flags=re.M
-        )
-        script.write_text(content)
+        script.write_text(re.sub(
+            r"^BETTERLEAKS_VERSION=.*$", "BETTERLEAKS_VERSION=" + target.removeprefix("v"),
+            script.read_text(), flags=re.M
+        ))
     elif kind == "uv":
         version("v" + target)
         wheels = fetch(f"https://pypi.org/pypi/uv/{target}/json")["urls"]
@@ -383,7 +378,6 @@ def _qualify(repo, args, runner_factory=Runner, fetch=fetch_json):
     run = Run(root, runner)
     clone, prefix = root / "clone", root.name
     image = prefix + ":gateway"
-    scanner_image = prefix + ":scanner"
     base_image = prefix + ":base"
     branch = "sync/" + args.to if args.kind == "upstream-tag" else "topic/pin-" + args.kind
     result = {"action": "qualify", "kind": args.kind, "to": args.to, "run_id": prefix,
@@ -394,7 +388,9 @@ def _qualify(repo, args, runner_factory=Runner, fetch=fetch_json):
     if args.kind == "scanner":
         result["manual_steps"].append(
             "Review the new scanner default rules against .gitleaks.toml and preserve local "
-            "differences; follow docs/secret-handling.md before accepting the update."
+            "differences; follow docs/secret-handling.md before accepting the update. Put the "
+            "checksums of the new archives into the install steps of the workflows and of "
+            "tests/test_workflows.sh, and qualify with the new binary on PATH."
         )
     builder_started = False
     docker_ready = False
@@ -483,18 +479,12 @@ def _qualify(repo, args, runner_factory=Runner, fetch=fetch_json):
         runner.env.update(PATH=str(root / "bin") + os.pathsep + env["PATH"],
                           BUILDX_BUILDER=prefix, GATEWAY_IMAGE=image, OPENVIKING_IMAGE=image,
                           TEST_NAME_PREFIX=prefix, SCAN_NAME_PREFIX=prefix + "-",
-                          COMPOSE_TEST_PROJECT=prefix, COMPOSE_TEST_DIR=str(root / "compose"),
-                          GITLEAKS_IMAGE=scanner_image, SCAN_ENGINE="docker")
+                          COMPOSE_TEST_PROJECT=prefix, COMPOSE_TEST_DIR=str(root / "compose"))
         code, _ = run.step("builder", ["docker", "buildx", "create", "--name", prefix,
                                       "--driver", "docker-container"], clone)
         builder_started = code == 0
-        scanner_pin = pins(clone)["scanner"]
-        scanner_context = root / "scanner"
-        scanner_context.mkdir()
-        (scanner_context / "Dockerfile").write_text("FROM " + scanner_pin + "\n")
-        scanner_code, _ = run.step("scanner-image", ["docker", "buildx", "build", "--load", "-t",
-                                                   scanner_image, str(scanner_context)], clone,
-                                  skip=None if builder_started else REASON)
+        # The selftest stops when the Betterleaks binary is absent or has another version.
+        scanner_code, _ = run.step("scanner-selftest", ["sh", "scripts/scan.sh", "selftest"], clone)
         if args.kind == "upstream-tag":
             code, output = run.step("baseline", ["sh", "scripts/scan.sh", "baseline"], clone,
                                     skip=None if scanner_code == 0 else REASON)
@@ -592,12 +582,12 @@ def _qualify(repo, args, runner_factory=Runner, fetch=fetch_json):
             if docker_ready:
                 if builder_started:
                     cleanup_builder(run, prefix)
-                cleanup_docker(run, prefix, (image, scanner_image, base_image))
+                cleanup_docker(run, prefix, (image, base_image))
             shutil.rmtree(clone, ignore_errors=True)
             if clone.exists():
                 run.record("cleanup-clone", 1, "could not remove the work clone\n")
             # Keep only logs, the JSON result and an optional bundle.
-            for directory in ("home", "tmp", "bin", "scanner", "base", "compose"):
+            for directory in ("home", "tmp", "bin", "base", "compose"):
                 shutil.rmtree(root / directory, ignore_errors=True)
         if any(step["status"] == "failed" for step in run.steps):
             result.update(status="failed", exit_code=1)

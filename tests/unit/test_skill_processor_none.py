@@ -9,13 +9,17 @@ skill data is None, instead of falling through to the generic
 
 import shutil
 import zipfile
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from openviking.privacy.sanitizer import PrivacySanitizationResult
 from openviking.server.identity import RequestContext, Role
+from openviking.server.user_config import ResolvedPrivacyConfig
+from openviking.utils import skill_processor
 from openviking.utils.skill_processor import SkillProcessor
-from openviking_cli.exceptions import InvalidArgumentError
+from openviking_cli.exceptions import InvalidArgumentError, NotFoundError
 from openviking_cli.session.user_id import UserIdentifier
 
 
@@ -157,6 +161,10 @@ async def test_process_skill_preserves_hyphenated_allowed_tools_in_meta():
     vikingdb.enqueue_embedding_msg = AsyncMock(return_value=False)
     viking_fs = MagicMock()
     viking_fs.write_context = AsyncMock()
+    viking_fs.exists = AsyncMock(return_value=False)
+    viking_fs.read = AsyncMock(side_effect=NotFoundError("history", "file"))
+    viking_fs.tree = AsyncMock(return_value=[])
+    viking_fs.write_file = AsyncMock()
     viking_fs._async_agfs.pathlock_acquire_tree = AsyncMock(return_value={"lease_ref": "test"})
     viking_fs._async_agfs.pathlock_release = AsyncMock()
 
@@ -188,3 +196,32 @@ async def test_process_skill_preserves_hyphenated_allowed_tools_in_meta():
     assert written["skill_dict"]["tags"] == ["dict"]
     processor._enqueue_skill_package.assert_awaited_once()
     viking_fs._async_agfs.pathlock_release.assert_not_awaited()
+
+
+async def test_skill_vlm_receives_masked_body_and_description(monkeypatch, request_context):
+    value = "invented-registered-value"
+    marker = "<masked>"
+
+    async def sanitize(text, **_):
+        return PrivacySanitizationResult(content=text.replace(value, marker))
+
+    model = object()
+    extract = AsyncMock(return_value=SimpleNamespace(values={}))
+    monkeypatch.setattr(skill_processor, "extract_skill_privacy_values", extract)
+    monkeypatch.setenv("OPENVIKING_SKILL_PRIVACY_EXTRACTION_METHOD", "vlm")
+    processor = SkillProcessor(
+        vikingdb=MagicMock(),
+        privacy_config_service=SimpleNamespace(
+            get_settings=AsyncMock(return_value=ResolvedPrivacyConfig(mode="auto"))
+        ),
+        vlm_resolver=SimpleNamespace(get_vlm=AsyncMock(return_value=model)),
+        privacy_sanitizer=SimpleNamespace(sanitize=sanitize),
+    )
+    skill = {"name": "example", "description": f"Description {value}", "content": f"Body {value}"}
+    await processor.prepare_skill_privacy(skill, request_context)
+
+    extract.assert_awaited_once()
+    observed = extract.await_args.kwargs
+    assert observed["vlm"] is model
+    assert observed["content"] == f"Body {marker}"
+    assert observed["skill_description"] == f"Description {marker}"

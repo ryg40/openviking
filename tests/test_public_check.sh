@@ -386,7 +386,7 @@ mutate(
 mutate(
     "scanner source changed",
     "scripts/scan.sh",
-    lambda old: re.sub(r"^(GITLEAKS_IMAGE=.+)$", r"\1 # changed", old, flags=re.M),
+    lambda old: re.sub(r"^(BETTERLEAKS_VERSION=.+)$", r"\1 # changed", old, flags=re.M),
     "pin-source",
 )
 mutate(
@@ -416,13 +416,13 @@ mutate(
 mutate(
     "script default changed",
     "scripts/scan.sh",
-    lambda old: old.replace("SCAN_ENGINE:-auto", "SCAN_ENGINE:-binary"),
+    lambda old: old.replace("BETTERLEAKS_BIN:-betterleaks", "BETTERLEAKS_BIN:-other"),
     "freshness-default",
 )
 mutate(
     "document default changed",
     "EXPLAINER.md",
-    lambda old: old.replace("| `SCAN_ENGINE` | `auto` |", "| `SCAN_ENGINE` | `binary` |"),
+    lambda old: old.replace("| `BETTERLEAKS_BIN` | `betterleaks` |", "| `BETTERLEAKS_BIN` | `other` |"),
     "freshness-default",
 )
 mutate(
@@ -438,15 +438,15 @@ mutate(
     "freshness-steps",
 )
 mutate(
-    "quick start scanner pull missing",
+    "quick start scanner check missing",
     "README.md",
-    lambda old: "\n".join(line for line in old.split("\n") if not line.startswith("docker pull ")),
+    lambda old: "\n".join(line for line in old.split("\n") if line != "betterleaks version"),
     "freshness-steps",
 )
 mutate(
-    "quick start scanner pull changed",
+    "quick start scanner check changed",
     "README.md",
-    lambda old: old.replace("sed -n", "sed -e"),
+    lambda old: old.replace("\nbetterleaks version\n", "\nbetterleaks version --json\n"),
     "freshness-scanner",
 )
 # Pin controls take current values from sources, never duplicate them in this test.
@@ -459,7 +459,7 @@ pin_tag, pin_commit = tag_line.split("\t")[1:]
 docker_source = Path("Dockerfile").read_text()
 scan_source = Path("scripts/scan.sh").read_text()
 pin_digest = re.search(r"^ARG RUST_DIGEST=(.+)$", docker_source, re.M)[1]
-pin_scanner = re.search(r"^GITLEAKS_IMAGE=\$\{GITLEAKS_IMAGE:-([^}]+)\}", scan_source, re.M)[1]
+pin_scanner = re.search(r"^BETTERLEAKS_VERSION=(.+)$", scan_source, re.M)[1]
 pin_uv = re.search(r"uv==([0-9.]+)", docker_source)[1]
 for label, value in [
     ("tag", pin_tag),
@@ -471,11 +471,10 @@ for label, value in [
     ("uv", pin_uv),
 ]:
     mutate("copied pin " + label, "docs/sample.md", lambda _, value=value: value + "\n", "pin-copy")
-pin_scanner_version = pin_scanner.split(":", 1)[1].split("@", 1)[0]
 result = mutate(
     "test fixture equal to current scanner version",
     "tests/test_upstream_update.py",
-    lambda old: old + '\nSCANNER_FIXTURE = "' + pin_scanner_version + '"\n',
+    lambda old: old + '\nSCANNER_FIXTURE = "' + pin_scanner + '"\n',
     "pin-copy",
 )
 control(
@@ -489,12 +488,6 @@ mutate(
     lambda old: old + '\nSCANNER_FIXTURE = "v99.0.0"\n',
     None,
     0,
-)
-mutate(
-    "binary scanner version mismatch",
-    "scripts/scan.sh",
-    lambda old: re.sub(r"^GITLEAKS_VERSION=.+$", "GITLEAKS_VERSION=v999.0.0", old, flags=re.M),
-    "pin-consistency",
 )
 mutate(
     "unrelated dependency version", "docs/sample.md", lambda _: "dependency==987.654.321\n", None, 0
@@ -529,16 +522,15 @@ mutate(
     "freshness-steps",
 )
 mutate(
-    "EXPLAINER sed mismatch",
+    "EXPLAINER scanner check mismatch",
     "EXPLAINER.md",
-    lambda old: old.replace("sed -n", "sed -e"),
+    lambda old: old.replace("\nbetterleaks version\n", "\nbetterleaks --version\n"),
     "freshness-scanner",
 )
-scanner_digest = pin_scanner.split("@", 1)[1]
 mutate(
-    "source scanner digest update needs no document edit",
+    "source scanner version update needs no document edit",
     "scripts/scan.sh",
-    lambda old: old.replace(scanner_digest, "sha256:" + "a" * 64),
+    lambda old: old.replace("BETTERLEAKS_VERSION=" + pin_scanner, "BETTERLEAKS_VERSION=" + "999" + ".0.0"),
     None,
     0,
 )
@@ -593,32 +585,70 @@ for digest in [
     mutate(
         "changed deletion note fails",
         "docs/branches.md",
-        lambda old, line=line: old.replace(line, line.replace("`Caddyfile`", "`missing/Caddyfile`").replace("`.github/", "`missing/.github/")),
+        lambda old, line=line: old.replace(
+            line,
+            line.replace("`Caddyfile`", "`missing/Caddyfile`")
+            .replace("`.github/", "`missing/.github/")
+            .replace("`tests/", "`missing/tests/"),
+        ),
         "document-code-path",
     )
 # New scanner fixtures remain exact lines, with recorded line hashes.
-fixture_block = Path(".gitleaks.toml").read_text().split(
-    'description = "Exact upstream privacy and MCP synthetic fixture lines"', 1
-)[1].split("[[allowlists]]", 1)[0]
-fixture_entries = re.findall(
-    r"# ([^;]+); line hash ([0-9a-f]{20}) ([0-9a-f]{20})\n\s*'''([^\n]+)'''",
-    fixture_block,
-)
-control("all exact scanner fixture lines have hashes", len(fixture_entries) == 15)
-for location, first, last, pattern in fixture_entries:
+allowlists = [
+    block.split("\n[[", 1)[0]
+    for block in Path(".gitleaks.toml").read_text().split("\n[[allowlists]]\n")[1:]
+]
+fixture_entries = []
+for description, path_bound in (
+    ("Exact upstream privacy and MCP synthetic fixture lines", False),
+    ("Exact synthetic privacy detector fixtures in privacy_extractor.rs", True),
+    ("Exact synthetic privacy detector fixtures in privacy_extractor_rules.json", True),
+):
+    blocks = [block for block in allowlists if f'description = "{description}"\n' in block]
+    control("one scanner fixture block: " + description, len(blocks) == 1)
+    block = "".join(blocks)
+    entries = re.findall(
+        r"# ([^;]+); (historical )?line hash ([0-9a-f]{20}) ([0-9a-f]{20})\n\s*'''([^\n]+)'''",
+        block,
+    )
+    # Each pattern stands on its own indented line.
+    patterns = re.findall(r"(?m)^\s+['\"]", block)
+    control(
+        "each scanner fixture pattern has a line hash: " + description,
+        0 < len(entries) == len(patterns),
+    )
+    fixture_entries += entries
+    if not path_bound:
+        continue
+    bound = re.findall(r"(?m)^paths = \['''(.+)'''\]$", block)
+    control(
+        "scanner fixture needs one path and the line: " + description,
+        len(bound) == 1 and '\ncondition = "AND"\n' in block,
+    )
+    for path in sorted({location.rsplit(":", 1)[0] for location, *_ in entries}):
+        for prefix in ("", "/scan.sample/tree/worktree/"):
+            accepted = [
+                name
+                for name in (path, "other" + path, path + ".bak")
+                for pattern in bound
+                if re.search(pattern, prefix + name)
+            ]
+            control("scanner fixture path is exact: " + prefix + path, accepted == [path])
+for location, historical, first, last, pattern in fixture_entries:
     path, number = location.rsplit(":", 1)
-    line = Path(path).read_text().splitlines(keepends=True)[int(number) - 1]
-    blob = hashlib.sha1(b"blob " + str(len(line.encode())).encode() + b"\0" + line.encode()).hexdigest()
+    lines = Path(path).read_text().splitlines(keepends=True)
     expression = re.compile(pattern)
+    if historical:
+        control("historical scanner fixture absent from tree " + location,
+                not any(expression.search(line) for line in lines))
+        continue
+    line = lines[int(number) - 1]
+    blob = hashlib.sha1(b"blob " + str(len(line.encode())).encode() + b"\0" + line.encode()).hexdigest()
     control("scanner fixture line hash " + location, blob == first + last)
     control("scanner fixture accepted " + location, expression.search(line) is not None)
-    changed = line.replace("ABCDEFGHIJKLMNOP", "ABCDEFGHIJKLMNOPQ").replace("{BODY}", "{CHANGED}")
-    changed = changed.replace("1234567890abcd", "1234567890abce").replace("_api_key", "_api_keZ")
-    changed = changed.replace("ABCDEF", "ABCDEG")
-    changed = changed.replace("YWNtZQ", "YWNtZR").replace("ovk-abcdef", "ovk-abcdff")
-    changed = changed.replace("your-admin-api-key", "your-admin-api-keZ")
-    changed = changed.replace("your-root-api-key", "your-root-api-keZ")
-    changed = changed.replace("secret-9012", "secret-9013")
+    changed = re.sub(r'[A-Za-z0-9_]', 'Z', line, count=1)
+    if changed == line:
+        changed = re.sub(r'[A-Za-z0-9_]', 'z', line, count=1)
     control("changed scanner fixture rejected " + location, expression.search(changed) is None)
     control("adjacent scanner value rejected " + location, expression.search("other " + line.lstrip()) is None)
 

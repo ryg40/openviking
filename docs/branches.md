@@ -73,6 +73,8 @@ Replace `v<X.Y.Z>` with the new release tag, then run the blocks in order in one
    | `.github/scripts/generate-channels-json.sh` | Deleted; its only caller is the deleted upstream release workflow | [public-check.md](public-check.md), "Rules" |
    | `.github/scripts/host-compat.mjs`, `.github/host-compat.json` | Deleted; only the removed upstream host-compatibility workflow uses them | [public-check.md](public-check.md), "Rules" |
    | `.github/scripts/check-plugin-version-bumps.sh` | Deleted; no retained executable file calls it | [public-check.md](public-check.md), "Rules" |
+   | `.github/scripts/dsh-desktop-smoke.mjs` | Deleted; no retained workflow or executable file calls it | [public-check.md](public-check.md), "Rules" |
+   | `.github/CI.md`, `.github/actionlint.yaml`, `.github/actions/` (all 6 upstream files), `.github/images/` (all 3 upstream files) | Deleted; only the removed upstream workflows use these CI files | [public-check.md](public-check.md), "Rules" |
    | `.github/workflows/` (all upstream files) | Deleted; delete new upstream workflow files after each sync. Keep only workflows written for this repo. | [ci.md](ci.md) |
    | `.github/ISSUE_TEMPLATE/` (all 4 upstream files), `.github/PULL_REQUEST_TEMPLATE.md` | Deleted; do not restore upstream templates during a sync | this repo |
    | `.gitignore` | Private ignore rules: `.local/`, `.env`, `.env.*` (except `.env.example`) and `data/` | [host-configuration.md](host-configuration.md), "Host values and where they live" |
@@ -93,13 +95,20 @@ Replace `v<X.Y.Z>` with the new release tag, then run the blocks in order in one
    | `examples/pi-coding-agent-extension/package.json`, `examples/pi-coding-agent-extension/package-lock.json` | Pin @modelcontextprotocol/client to exact `2.3.0` for [GHSA-6prh-2h8m-c8cw](https://github.com/advisories/GHSA-6prh-2h8m-c8cw) (MCP credentials on cross-origin redirects); the earlier pin `2.2.0` was for [GHSA-6qxp-vccf-f47h](https://github.com/advisories/GHSA-6qxp-vccf-f47h); upstream pins `2.0.0` | this repo |
    | `examples/pi-coding-agent-extension/tests/takeover-session-manager.test.mjs` | Confirm Working Memory in the mock commit response, as the upstream takeover guard requires | [testing.md](testing.md), "Pi extension tests" |
    | `examples/pi-coding-agent-extension/lib/capture-utils-local.mjs` | Local wrapper of shared filters; keep tool-output opt-in, credential redaction and keyword capture | [Pi extension README](../examples/pi-coding-agent-extension/README.md), "Local fork: differences and updating an installed copy" |
+   | `docs/en/api/08-admin.md`, `docs/zh/api/08-admin.md`, `docs/en/concepts/13-privacy.md`, `docs/zh/concepts/13-privacy.md`, `docs/en/guides/01-configuration.md`, `docs/zh/guides/01-configuration.md` | Describe the privacy fallback when no mode is set: match registered values without discovering new Session values. | this repo |
+   | `docs/en/guides/06-mcp-integration.md`, `docs/zh/guides/06-mcp-integration.md`, `openviking/server/routers/search.py`, `openviking/service/search_service.py`, `tests/server/test_mcp_endpoint.py` | Keep MCP search parameter guidance, list previews and `remember` wait options. Test the context-only fields and preview limit. | this repo |
+   | `openviking/server/user_config.py`, `openviking/server/routers/admin.py`, `openviking/privacy/session_extractor.py`, `tests/unit/session/test_privacy.py` | Keep registered-value matching by default. Discover new Session values only with explicit auto modes, including inherited deployment modes. | this repo |
+   | `openviking/privacy/restore.py`, `openviking/privacy/session_extractor.py`, `openviking/session/session.py`, `tests/server/test_session_privacy.py` | Restore legacy cross-Session references only on a copy for memory extraction, and only for values of letters and white space. Keep stored messages and all other values protected. | this repo |
+   | `openviking/privacy/sanitizer.py`, `tests/unit/test_privacy_sanitizer.py`, `tests/server/test_privacy_sanitizer_writes.py` | Exclude other Session values from matching and bound the per-user Session matcher cache. | this repo |
+   | `openviking/utils/skill_processor.py`, `tests/unit/test_skill_processor_none.py` | Mask registered values in the Skill body and description before model-based discovery. | this repo |
+   | `tests/misc/test_cache_maintenance.py` | Keep standalone helper tests. Omit tests that require deleted workflows. | this repo |
    | `openviking/server/mcp_endpoint.py` | Keep the opt-in bounded `remember` wait, extraction counts and owner-scoped terminal task handling | this repo |
    | `openviking/utils/network_guard.py` | Express the public cloud metadata address constants numerically; keep their types, values and rejection behavior unchanged | [secret-handling.md](secret-handling.md), "Protocol address constants" |
-   | `tests/server/test_content_batch_write.py` | `test_system_builtin_batch_write_accepts_root` expects ROOT batch writes below the two built-in system roots to succeed, as `_system_permission_allows` in `openviking/storage/viking_fs/_access.py` and the upstream `test_system_writes_allow_root_and_limit_admin_to_custom_assets` state; the upstream test still expects a refusal. Drop this row when upstream corrects the test | this repo |
    | `tests/unit/session/test_extraction_batch.py` | Keep the model-error propagation regression; its direct summary call does not depend on the Working Memory default | this repo |
    | `tests/misc/test_abi3_packaging_config.py` | Keep workflow tests skipped when their workflow is absent after each sync | this repo |
    | `tests/misc/test_root_docker_image_packaging.py` | Keep workflow tests skipped when their workflow is absent after each sync | this repo |
    | `tests/misc/test_docker_workflow_native_multiarch.py` | Deleted; remove tests that only read deleted workflows after each sync | this repo |
+   | `tests/misc/test_linux_runner.py`, `tests/misc/test_macos_wheel_cache.py` | Deleted; remove tests that only read deleted upstream workflows, actions or CI images after each sync | this repo |
    | `examples/openclaw-plugin/tests/ut/package-install-contract.test.ts` | Keep the workflow test skipped when its workflow is absent after each sync | this repo |
 
    The table must match the path list printed in step 1, before the merge.
@@ -254,7 +263,7 @@ The checks run in this order: fail-level tree scan, public check, source-object 
 The source-object check verifies the exact `local-dev` tree before creation, even from a different checkout.
 The new history range is the old `portable` commit through the new commit, excluding the old commit.
 For a root snapshot, the history scan checks only the new commit.
-The scanner needs its configured image locally or its supported binary; this command does not download either.
+The scanner needs its Betterleaks binary on `PATH`; this command does not download it.
 The local refs change together only after all checks pass. A failed history scan can leave unreferenced objects.
 The command prints the new commit author, committer and tagger.
 

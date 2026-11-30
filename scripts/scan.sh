@@ -35,37 +35,35 @@
 # add-on layer is dropped when the RECORD of a package of uv.lock or a dpkg
 # md5sums list verifies the file (rules in filter_third_party below).
 # A policy finding always fails (modes tree, staged, history, all): a tracked
-# file named .gitleaksignore or .gitleaksbaseline, a tracked file in .local/,
-# or a tracked archive, database dump or Git bundle, known by the extension or
+# file named .gitleaksignore, .gitleaksbaseline, .betterleaksignore or
+# .betterleaksbaseline, a tracked file in .local/, or a tracked archive, database dump or Git bundle, known by the extension or
 # by the first bytes of the content (list in classify below). An upstream
 # file with the exact blob and path of an "archive" line of
 # scripts/upstream-base is accepted.
-# Content does not switch the scan off: a "gitleaks:allow" comment does not
-# hide a finding, and gitleaks reads no .gitleaksignore of the repository.
+# Content does not switch the scan off: a "gitleaks:allow" or
+# "betterleaks:allow" comment does not hide a finding, and Betterleaks reads no
+# .gitleaksignore or .betterleaksignore of the repository.
 #
 # Exit: 0 clean, 1 finding, 2 usage or tool error.
 #
 # Needs: a POSIX shell with od and readlink, Git 2.5 or later (tested with
-# 2.39.5), and docker or the gitleaks binary.
+# 2.39.5), and the Betterleaks binary at the version of BETTERLEAKS_VERSION.
+# The mode image also needs docker.
 #
 # Environment:
-#   GITLEAKS_IMAGE    replaces the pinned scanner image (for a mirror)
-#   SCAN_ENGINE       auto (default), docker or binary
+#   BETTERLEAKS_BIN   name or path of the Betterleaks binary (default betterleaks)
 #   SCAN_REF          the ref that sets the default level, for example
 #                     refs/tags/portable-v1 (default: the current branch and tags)
-#   SCAN_NAME_PREFIX  name prefix of the helper containers (default scan-)
-#   SCAN_IMAGE_METHOD mount (default): scan the whole image through a Docker mount;
-#                     any other value selects docker export. A failed mount
-#                     or the binary engine also uses export; no effect with a base.
+#   SCAN_NAME_PREFIX  name prefix of the helper container of the mode image
+#                     (default scan-)
 #   SCAN_EXCLUDE_UPSTREAM
 #                     1: history also excludes the commits of the upstream base
 #                     from an explicit range (the hook pre-push sets it)
 
 set -eu
 
-GITLEAKS_VERSION=v8.30.1
-GITLEAKS_IMAGE=${GITLEAKS_IMAGE:-zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f}
-SCAN_ENGINE=${SCAN_ENGINE:-auto}
+BETTERLEAKS_VERSION=1.9.0
+BETTERLEAKS_BIN=${BETTERLEAKS_BIN:-betterleaks}
 SCAN_NAME_PREFIX=${SCAN_NAME_PREFIX:-scan-}
 # Paths of the deny lists, relative to the repository root. A deny list contains
 # the patterns that it forbids, so host-value findings in these two files are
@@ -122,7 +120,7 @@ case $level in
 esac
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/scan.XXXXXX")
-# Docker Desktop and some CI systems share only resolved paths.
+# Use the resolved path, so that each path in the report starts with $work.
 work=$(CDPATH='' cd -- "$work" && pwd -P)
 export_cid=
 cleanup() {
@@ -135,78 +133,31 @@ trap 'exit 130' INT TERM
 
 # --- scanner engine ---------------------------------------------------------
 
-engine=
+# select_engine: the Betterleaks binary must exist and have the pinned version.
+# The version output may start with "v".
 select_engine() {
-    case $SCAN_ENGINE in
-        docker|auto)
-            if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
-                engine=docker
-                docker image inspect "$GITLEAKS_IMAGE" >/dev/null 2>&1 ||
-                    die "scanner image $GITLEAKS_IMAGE is not present; run: docker pull $GITLEAKS_IMAGE"
-                return
-            fi
-            [ "$SCAN_ENGINE" = auto ] || die "docker is not available"
-            ;;
-        binary) ;;
-        *) die "SCAN_ENGINE must be auto, docker or binary" ;;
-    esac
-    command -v gitleaks >/dev/null 2>&1 || die "no docker and no gitleaks binary"
-    v=$(gitleaks version 2>/dev/null || true)
-    [ "$v" = "$GITLEAKS_VERSION" ] || die "gitleaks binary is ${v:-unknown}, need $GITLEAKS_VERSION"
-    engine=binary
+    command -v "$BETTERLEAKS_BIN" >/dev/null 2>&1 ||
+        die "no Betterleaks binary $BETTERLEAKS_BIN; install Betterleaks $BETTERLEAKS_VERSION or set BETTERLEAKS_BIN"
+    v=$("$BETTERLEAKS_BIN" version 2>/dev/null || true)
+    [ "${v#v}" = "$BETTERLEAKS_VERSION" ] || die "Betterleaks binary is ${v:-unknown}, need $BETTERLEAKS_VERSION"
 }
 
-run_count=0
-# bind_mount <path>: a read-only --mount value for <path> at the same path.
-# The value is CSV and each field is quoted, so a path may hold a blank, a
-# comma or a colon.
-bind_mount() {
-    q=$(printf '%s' "$1" | sed 's/"/""/g')
-    printf 'type=bind,"source=%s","target=%s",readonly' "$q" "$q"
-}
-# run_gitleaks <mounts> <gitleaks-argument>...
-# <mounts>: none, repo (the repository) or image=<reference>. Paths are mounted
-# read-only at the same path, so the arguments are the same for the container
-# and for the binary. The report goes to stdout.
-run_gitleaks() {
-    mounts=$1; shift
-    if [ "$engine" = binary ]; then
-        gitleaks "$@"
-        return
-    fi
-    run_count=$((run_count + 1))
-    set -- "$GITLEAKS_IMAGE" "$@"
-    case $mounts in
-        repo)
-            # The Git directory is inside the working tree or inside the common directory.
-            case $common/ in
-                "$repo_top"/*) ;;
-                *) set -- --mount "$(bind_mount "$common")" "$@" ;;
-            esac
-            case $git_dir/ in
-                "$repo_top"/*|"$common"/*) ;;
-                *) set -- --mount "$(bind_mount "$git_dir")" "$@" ;;
-            esac
-            set -- --mount "$(bind_mount "$repo_top")" "$@"
-            # The index file is inside the Git directory.
-            if [ -n "${GIT_INDEX_FILE:-}" ]; then set -- -e GIT_INDEX_FILE "$@"; fi
-            ;;
-        image=*) set -- --mount "type=image,source=${mounts#image=},target=$image_root" "$@" ;;
-    esac
-    docker run --rm --network none --name "${SCAN_NAME_PREFIX}gitleaks-$$-$run_count" \
-        --mount "$(bind_mount "$work")" \
-        -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0='*' \
-        "$@"
-}
-# gl <mounts> <gitleaks-command> <argument>...: gitleaks with the common options.
-# --ignore-gitleaks-allow: a "gitleaks:allow" comment does not hide a finding.
-# --gitleaks-ignore-path: an empty directory, so that no .gitleaksignore of the
-# current directory applies. gitleaks also reads <source>/.gitleaksignore; in
-# git mode the source is the Git directory, not the working tree (see
-# require_repo), and in dir mode it is a directory of this script.
+# gl <betterleaks-command> <argument>...: Betterleaks with the common options.
+# The report goes to stdout.
+# --ignore-gitleaks-allow: a "gitleaks:allow" or "betterleaks:allow" comment
+# does not hide a finding.
+# --gitleaks-ignore-path: an empty directory, so that no .gitleaksignore or
+# .betterleaksignore of the current directory applies. Betterleaks also reads
+# an ignore file in <source>; in git mode the source is the Git directory, not
+# the working tree (see require_repo), and in dir mode it is a directory of
+# this script.
+# --max-decode-depth 5: decode encoded text (for example base64) up to 5 times.
+# --max-archive-depth 3: scan into archives, nested up to 3 levels. A later
+# argument of a caller replaces the value.
 gl() {
-    m=$1 c=$2; shift 2
-    run_gitleaks "$m" "$c" --no-banner --no-color --log-level error --redact --exit-code 0 \
+    c=$1; shift
+    "$BETTERLEAKS_BIN" "$c" --no-banner --no-color --log-level error --redact --exit-code 0 \
+        --max-decode-depth 5 --max-archive-depth 3 \
         --ignore-gitleaks-allow --gitleaks-ignore-path "$work/no-ignore" \
         --config "$work/config.toml" --report-format template \
         --report-template "$work/report.tmpl" --report-path - "$@"
@@ -300,16 +251,14 @@ read_upstream() {
 
 repo_top=
 git_dir=
-common=
-image_root=/scan-image-root
 require_repo() {
     [ -z "$repo_top" ] || return 0
     repo_top=$(git rev-parse --show-toplevel 2>/dev/null) || die "not inside a Git working tree"
     repo_top=$(CDPATH='' cd -- "$repo_top" && pwd -P)
     # A hook gets the index of the commit in GIT_INDEX_FILE: a relative
     # ".git/index", or a temporary index for "git commit -a" and
-    # "git commit <path>". Make it absolute before the cd below; run_gitleaks
-    # passes it to the container.
+    # "git commit <path>". Make it absolute before the cd below; the Git
+    # commands of Betterleaks read it.
     if [ -n "${GIT_INDEX_FILE:-}" ]; then
         case $GIT_INDEX_FILE in
             /*) ;;
@@ -318,13 +267,10 @@ require_repo() {
         export GIT_INDEX_FILE
     fi
     # The Git commands below run at the top of the working tree. There a
-    # relative --git-dir or --git-common-dir is relative to the current
-    # directory in each Git version, so --path-format=absolute (Git 2.31) is
-    # not needed.
+    # relative --git-dir is relative to the current directory in each Git
+    # version, so --path-format=absolute (Git 2.31) is not needed.
     cd -- "$repo_top"
-    common=$(git rev-parse --git-common-dir)
-    common=$(CDPATH='' cd -- "$common" && pwd -P)
-    # gitleaks git runs on the Git directory of this working tree (its HEAD
+    # Betterleaks git runs on the Git directory of this working tree (its HEAD
     # and index). A .gitleaksignore in the working tree then does not apply.
     git_dir=$(git rev-parse --git-dir)
     git_dir=$(CDPATH='' cd -- "$git_dir" && pwd -P)
@@ -412,7 +358,8 @@ join_hex() {
 }
 
 # classify: read "path<TAB>commit<TAB>hex" lines and write policy findings.
-# Ignore files: .gitleaksignore, .gitleaksbaseline (any directory, any case).
+# Ignore files: .gitleaksignore, .gitleaksbaseline, .betterleaksignore,
+# .betterleaksbaseline (any directory, any case).
 # Local files: a path in the directory .local/ at the root. It holds the values
 # of one host (.local/host-values.deny) and is not tracked.
 # Extensions: zip jar war ear whl egg apk aab ipa nupkg tar tgz taz tbz tbz2
@@ -442,7 +389,7 @@ classify() {
     }
     {
         path = $1; name = path; sub(/.*\//, "", name); name = tolower(name)
-        if (name == ".gitleaksignore" || name == ".gitleaksbaseline") {
+        if (name ~ /^\.(gitleaks|betterleaks)(ignore|baseline)$/) {
             print "policy-ignore-file", path, "", $2
             next
         }
@@ -484,7 +431,7 @@ scan_tree() {
     # tree, or that is not in the working tree. A file that is equal in both
     # has its one copy in worktree/.
     git diff --name-only -z | git checkout-index -q -z --stdin --prefix="$work/tree/index/"
-    # gitleaks does not read a symlink. Replace each symlink with a file that
+    # Betterleaks does not read a symlink. Replace each symlink with a file that
     # holds its target text, as the modes staged and history see it.
     find "$work/tree/worktree" "$work/tree/index" -type l | while IFS= read -r l; do
         t=$(readlink -- "$l")
@@ -496,17 +443,17 @@ scan_tree() {
         printf 'P\t%s\n' "${f#*/}"
         od -An -tx1 -v -N 264 <"$work/tree/$f"
     done | join_hex | classify >>"$work/findings"
-    gl none dir --max-archive-depth 3 "$work/tree" >"$work/raw" || die "gitleaks failed"
+    gl dir "$work/tree" >"$work/raw" || die "Betterleaks failed"
     strip_prefix "$work/tree/" <"$work/raw" | strip_prefix worktree/ | strip_prefix index/ |
         map_meta | sort -u >>"$work/findings"
 }
 
 scan_staged() {
     require_repo
-    # gitleaks --pre-commit runs its own "git diff --staged" and takes no Git
+    # Betterleaks --pre-commit runs its own "git diff --staged" and takes no Git
     # option; that diff shows no content of a file that Git treats as binary.
     # The dir scan below reads the staged blob of each such file.
-    gl repo git --pre-commit --staged "$git_dir" >>"$work/findings" || die "gitleaks failed"
+    gl git --pre-commit --staged "$git_dir" >>"$work/findings" || die "Betterleaks failed"
     # The policy check reads the files of the staged changes: each file of the
     # index that is new or changed against HEAD. The modes history and tree
     # check the files that are already in a commit.
@@ -528,12 +475,12 @@ scan_staged() {
         mkdir -p "$work/staged/files/$(dirname -- "$path")"
         git cat-file blob "$id" >"$work/staged/files/$path"
     done
-    gl none dir "$work/staged" >"$work/raw" || die "gitleaks failed"
+    gl dir "$work/staged" >"$work/raw" || die "Betterleaks failed"
     strip_prefix "$work/staged/" <"$work/raw" | map_meta | strip_prefix files/ >>"$work/findings"
 }
 
 # scan_commits <range>: the messages, the file names and the new blobs of the
-# commits in <range>. gitleaks reads neither messages nor names in git mode.
+# commits in <range>. Betterleaks reads neither messages nor names in git mode.
 scan_commits() {
     rm -rf "$work/hist"
     mkdir -p "$work/hist/meta"
@@ -552,7 +499,7 @@ scan_commits() {
             a[5] != "D" && a[2] != "160000" { print a[4], $2, c }' "$work/diff" >>"$work/blobs"
     done <"$work/commits"
     classify_blobs "$work/blobs"
-    gl none dir "$work/hist/meta" >"$work/raw" || die "gitleaks failed"
+    gl dir "$work/hist/meta" >"$work/raw" || die "Betterleaks failed"
     strip_prefix "$work/hist/" <"$work/raw" | map_meta >>"$work/findings"
 }
 
@@ -574,32 +521,24 @@ scan_history() {
     echo "scan: history $range: $n commit(s)" >&2
     # --text: git log -p shows the content of a file that Git treats as binary
     # (a NUL byte, a PNG header), not "Binary files differ".
-    gl repo git --log-opts="--text $range" "$git_dir" >>"$work/findings" || die "gitleaks failed"
+    gl git --log-opts="--text $range" "$git_dir" >>"$work/findings" || die "Betterleaks failed"
     scan_commits "$range"
 }
 
 scan_image() {
     command -v docker >/dev/null 2>&1 || die "mode image needs docker"
     docker image inspect "$1" >/dev/null 2>&1 || die "image $1 is not present locally"
-    if [ "$engine" = docker ] && [ "${SCAN_IMAGE_METHOD:-mount}" = mount ]; then
-        # Docker 28 and later mount an image read-only, with no container of it.
-        if gl "image=$1" dir "$image_root" >"$work/raw" 2>"$work/err"; then
-            strip_prefix "$image_root/" <"$work/raw" >>"$work/findings"
-            return
-        fi
-        echo "scan: image mount failed, using docker export" >&2
-    fi
     export_cid=$(docker create --network none --name "${SCAN_NAME_PREFIX}export-$$" "$1" /scan-no-command) ||
         die "cannot create a container of $1"
     docker export -o "$work/rootfs.tar" "$export_cid"
     docker rm -f "$export_cid" >/dev/null
     export_cid=
-    gl none dir --max-archive-depth 1 "$work/rootfs.tar" >"$work/raw" || die "gitleaks failed"
+    gl dir --max-archive-depth 1 "$work/rootfs.tar" >"$work/raw" || die "Betterleaks failed"
     strip_archive <"$work/raw" >>"$work/findings"
 }
 
 # The layers of <reference> after the layers of <base>. Each layer is a tar
-# file; gitleaks reads it as an archive, so no file of the image is unpacked.
+# file; Betterleaks reads it as an archive, so no file of the image is unpacked.
 scan_layers() {
     command -v docker >/dev/null 2>&1 || die "mode image needs docker"
     for i in "$1" "$2"; do
@@ -629,7 +568,7 @@ scan_layers() {
     done <"$work/layer.paths"
     rm -f "$work/image.tar"
     echo "scan: $((n - nbase)) add-on layer(s) of $n" >&2
-    gl none dir --max-archive-depth 1 "$work/layers" >"$work/raw" || die "gitleaks failed"
+    gl dir --max-archive-depth 1 "$work/layers" >"$work/raw" || die "Betterleaks failed"
     strip_archive <"$work/raw" >>"$work/findings"
 }
 
@@ -916,7 +855,7 @@ make_baseline() {
         rm -f -- "$l"
         printf '%s\n' "$t" >"$l"
     done
-    gl none dir "$work/base" >"$work/raw" || die "gitleaks failed"
+    gl dir --max-archive-depth 0 "$work/base" >"$work/raw" || die "Betterleaks failed"
     strip_prefix "$work/base/" <"$work/raw" |
         awk -F '\t' '$1 ~ /^host-value-/ && $1 !~ /^host-value-local-/ { print $3 "\t" $2 }' |
         sort -u >"$work/base.hits"
@@ -949,7 +888,7 @@ selftest() {
         printf 'loopback = %s.0.0.1 ::1\n' 127
         printf 'docs = %s.0.2.10 %s.51.100.7 %s.0.113.9 %s:db8::1\n' 192 198 203 2001
     } >"$work/selftest/clean.txt"
-    gl none dir "$work/selftest" >"$work/raw0" || die "gitleaks failed"
+    gl dir "$work/selftest" >"$work/raw0" || die "Betterleaks failed"
     strip_prefix "$work/selftest/" <"$work/raw0" >"$work/raw"
     ok=0
     for line in 1 2 3; do
@@ -1005,7 +944,7 @@ selftest_third_party() {
     tar -cf "$work/layers/layer-1.tar" -C "$s" app var usr
     printf '%s\n' "$work/layers/layer-1.tar" >"$work/layer.list"
     printf 'usr/local/lib/python3.13/ipaddress.py\n' >"$work/base.members"
-    gl none dir --max-archive-depth 1 "$work/layers" >"$work/raw" || die "gitleaks failed"
+    gl dir --max-archive-depth 1 "$work/layers" >"$work/raw" || die "Betterleaks failed"
     strip_archive <"$work/raw" >"$work/findings"
     filter_third_party "$s/uv.lock"
     ok=0
@@ -1023,7 +962,10 @@ selftest_third_party() {
         usr/share/foo/other.txt usr/local/lib/python3.13/__pycache__/socket.cpython-313.pyc; do
         grep -q "	$f	" "$work/findings" || { echo "selftest: FAIL - $f accepted" >&2; ok=1; }
     done
-    [ "$dropped_tp" -eq 4 ] || { echo "selftest: FAIL - $dropped_tp third-party findings accepted, not 4" >&2; ok=1; }
+    # Betterleaks reports the token of one file for each rule that matches
+    # (github-pat and generic-api-key), so count the files.
+    n=$(cut -f 2 "$work/tp.drop" | sort -u | wc -l | tr -d ' ')
+    [ "$n" -eq 4 ] || { echo "selftest: FAIL - $n third-party files accepted, not 4" >&2; ok=1; }
     return "$ok"
 }
 
@@ -1074,7 +1016,7 @@ awk -F '\t' -v level="$level" -v pfile="$work/patterns" -v dropped="$dropped" \
     -v base="$base_tag, $([ "$have_base" = yes ] && echo "base commit" || echo "baseline of $UPSTREAM_REL")" '
 BEGIN {
     while ((getline l < pfile) > 0) { split(l, a, "\t"); pat[a[1]] = a[2] }
-    pat["policy-ignore-file"] = "gitleaks ignore or baseline file"
+    pat["policy-ignore-file"] = "gitleaks or Betterleaks ignore or baseline file"
     pat["policy-archive"] = "archive, database dump or Git bundle"
     pat["policy-local-file"] = "tracked file in .local/"
 }

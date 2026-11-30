@@ -14,11 +14,11 @@ The tool statements come from the documentation and source code in the [Sources]
 | --- | --- |
 | Podman 5 or later with `podman machine` | On Apple silicon, Podman runs containers in a native `arm64` Linux virtual machine (VM). |
 | Docker Compose v2 or later, from Homebrew `docker-compose` | It is the external provider of `podman compose`. It reads the top-level `name:` element of `compose.yaml`. |
-| File sharing for the repository and `$TMPDIR` | Compose mounts `data/`. The scanner and tests mount temporary files. |
+| File sharing for the repository and `$TMPDIR` | Compose mounts `data/`. The tests mount temporary files. |
 | Git 2.24 or later | Git runs the `pre-merge-commit` hook from 2.24. `core.hooksPath` needs 2.9; the scanner needs 2.5. |
 | POSIX `sh` and `python3` | The scripts use `sh`. The verifier uses the Python standard library and Python 3.8 syntax. |
 | Node 24 or later | Hard requirement of the kit, including the Pi extension and its tests ([testing.md](testing.md)). |
-| Docker CLI, connected to the Podman socket | The image test, Compose test and scanner call `docker` directly. This installs no second container runtime. |
+| Docker CLI, connected to the Podman socket | The image test, the Compose test and the scanner mode `image` call `docker` directly. This installs no second container runtime. |
 | 4 CPUs and 8 GiB of VM memory | Allocate these resources for the Rust and Python build stages. Not verified: this allocation on a Mac. |
 | About 10 GB of free disk in the VM | A cold Docker build used 6.7 GB at its peak and 8.9 GB after two builds on Linux `amd64`. |
 
@@ -28,8 +28,8 @@ Check the installed versions with `git --version`, `podman version`, `podman com
 
 The Rust, Node and Python base image pins are multi-platform index digests with an `arm64` variant.
 The `Dockerfile` also has the uv wheel hashes for `aarch64`.
-Verified on Linux: the scanner image of `scripts/scan.sh` is a multi-platform index with `linux/arm64`.
-That check used `docker buildx imagetools inspect`; it did not run the scanner on a Mac.
+The scanner is the Betterleaks binary ([secret handling](secret-handling.md#scanner)); its release has an archive for macOS `arm64`.
+Not verified: the scanner on a Mac.
 
 `scripts/build.sh` and `scripts/scan.sh` use POSIX `sh` with GNU and BSD tools.
 Not verified: these scripts with the BSD tools of macOS.
@@ -51,7 +51,7 @@ Not verified: installation of these packages on a Mac.
 | `podman` | Container runtime, native Linux VM and image builder | yes |
 | `docker-compose` | Docker Compose provider for `podman compose` | yes |
 | `node@24` | Node 24 for the kit, the Pi extension and its tests | yes |
-| `docker` | Docker CLI for the unchanged tests and scanner, against the Podman socket | yes |
+| `docker` | Docker CLI for the unchanged tests and the scanner mode `image`, against the Podman socket | yes |
 
 ### Install and start Podman
 
@@ -98,7 +98,7 @@ Not verified: installation of these packages on a Mac.
 
    Podman passes the arguments to this provider and sets its connection to the Podman socket.
    No `DOCKER_HOST` setting is needed for `podman compose` itself.
-6. Connect the Docker CLI for the unchanged tests and scanner. Not verified on a Mac.
+6. Connect the Docker CLI for the unchanged tests and the scanner mode `image`. Not verified on a Mac.
 
    ```sh
    export DOCKER_HOST="unix://$(podman machine inspect --format '{{.ConnectionInfo.PodmanSocket.Path}}')"
@@ -138,10 +138,9 @@ The following scripts stay unchanged. Run them with the Docker CLI and `DOCKER_H
 | --- | --- | --- |
 | `tests/test_image.sh` | Image inspection, container start, execution, logs and removal | Passed on Linux `amd64` with Podman 5.8.7 and the Docker CLI against its socket. Not verified on a Mac. |
 | `tests/test_compose.sh` | `docker compose`, image and health inspection, ports and cleanup | Not verified with Podman. It needs the Docker CLI, the Compose plugin and the Podman socket. |
-| `scripts/scan.sh` | Engine detection, scanner containers and image inspection or export | Not verified with Podman. This page uses the Docker scanner engine against the Podman socket. |
+| `scripts/scan.sh` | Only in the mode `image`: image inspection, export and save | Not verified with Podman. The other modes use no container. |
 
-For the scanner's `image` mode, Docker image mounts may fail on the Podman API.
-The script then tries `docker export`. Not verified with Podman: either method.
+For the scanner's `image` mode, the script uses `docker export` or `docker save`. Not verified with Podman: either method.
 
 The Docker Compose documentation defines `pull_policy: never` and the `healthcheck` fields of `compose.yaml`.
 `never` uses the local image and fails if it is absent.
@@ -224,11 +223,11 @@ Keep both settings; do not remove them to bypass a failing test.
 8. Run the scan. Not verified on a Mac.
 
    ```sh
-   podman pull "$(sed -n 's/^GITLEAKS_IMAGE=${GITLEAKS_IMAGE:-\(.*\)}$/\1/p' scripts/scan.sh)"
-   SCAN_ENGINE=docker sh scripts/scan.sh tree
+   betterleaks version
+   sh scripts/scan.sh tree
    ```
 
-   The pull uses Podman; the script uses the Docker CLI against the same Podman socket.
+   The scan uses no container. [secret-handling.md](secret-handling.md#scanner) gives the install steps of the binary.
    Exit code 0 means no finding. [secret-handling.md](secret-handling.md) describes the modes and levels.
 9. Run the public check before a commit or release. Not verified on a Mac.
 

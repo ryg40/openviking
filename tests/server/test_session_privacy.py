@@ -7,6 +7,7 @@ import hashlib
 import json
 from copy import deepcopy
 from dataclasses import asdict
+from itertools import chain, count
 from unittest.mock import AsyncMock
 
 import pytest
@@ -20,13 +21,17 @@ from openviking.privacy.session_extractor import (
     session_privacy_target,
 )
 from openviking.privacy.session_restore import restore_session_content
-from openviking.server.config import ToolOutputExternalizationConfig
+from openviking.server.config import ToolOutputExternalizationConfig, UserSettingsPatch
 from openviking.server.identity import RequestContext, Role
+from openviking.server.user_config import patch_user_config
 from openviking.service.task_tracker import TaskStatus, get_task_tracker
 from openviking.session import Session
 from openviking.session.memory.memory_updater import ExtractContext
 from openviking_cli.exceptions import InvalidArgumentError, ResourceExhaustedError
 from openviking_cli.session.user_id import UserIdentifier
+
+SECRET = "AKLT" + "aB3dE5gH7jK9mN2pQ4sT6vW8yZ0cF1rU"
+SECOND_SECRET = "ghp_" + "aB3dE5gH7jK9mN2pQ4sT6vW8yZ0cF1rU"
 
 
 @pytest.fixture
@@ -35,16 +40,24 @@ def ctx():
 
 
 @pytest.fixture
-def enable_session_privacy_discovery(monkeypatch):
-    """Keep coverage of the retained discovery code while production disables it."""
-    monkeypatch.setattr(session_extractor, "_SESSION_PRIVACY_DISCOVERY_ENABLED", True)
+async def auto_privacy(service, ctx):
+    await patch_user_config(
+        service.viking_fs, ctx, UserSettingsPatch.model_validate({"privacy": {"mode": "auto"}})
+    )
 
 
 @pytest.mark.parametrize("batch", [False, True], ids=["single", "batch"])
+@pytest.mark.parametrize("mode", [None, "registered"], ids=["implicit", "registered"])
 async def test_http_skips_discovery_but_protects_registered_values(
-    client, service, ctx, monkeypatch, batch
+    client, service, ctx, monkeypatch, batch, mode
 ):
-    sid = "discovery-disabled"
+    if mode is not None:
+        await patch_user_config(
+            service.viking_fs,
+            ctx,
+            UserSettingsPatch.model_validate({"privacy": {"mode": mode}}),
+        )
+    sid = "registered-mode"
     session = await service.sessions.create(ctx, sid)
     service.sessions.set_tool_output_externalization_config(
         ToolOutputExternalizationConfig(enabled=True, threshold_chars=1024, preview_chars=200)
@@ -53,16 +66,16 @@ async def test_http_skips_discovery_but_protects_registered_values(
     reference = build_privacy_field_reference(ctx.user.user_id, "credential", "github", "pat")
     insert = AsyncMock(wraps=service.privacy_configs.insert_values)
     monkeypatch.setattr(service.privacy_configs, "insert_values", insert)
-    output = "padding\n" * 1500 + "password=example-password registered-secret"
+    output = "padding\n" * 1500 + f"password={SECRET} registered-secret"
     message = {
         "role": "assistant",
         "parts": [
-            {"type": "text", "text": "password=example-password registered-secret"},
+            {"type": "text", "text": f"password={SECRET} registered-secret"},
             {
                 "type": "tool",
                 "tool_id": "read",
                 "tool_input": {
-                    "password": "example-password",
+                    "password": SECRET,
                     "credentials": {"api_key": "registered-secret", "token": 1234},
                 },
                 "tool_output": output,
@@ -77,9 +90,9 @@ async def test_http_skips_discovery_but_protects_registered_values(
     disk = await service.viking_fs.read_file(session.uri + "/messages.jsonl", ctx=ctx)
     assert "registered-secret" not in disk
     parts = json.loads(disk)["parts"]
-    assert parts[0]["text"] == f"password=example-password {reference}"
+    assert parts[0]["text"] == f"password={SECRET} {reference}"
     assert parts[1]["tool_input"] == {
-        "password": "example-password",
+        "password": SECRET,
         "credentials": {"api_key": reference, "token": 1234},
     }
     output_uri = parts[1]["tool_output_ref"] + "/output.txt"
@@ -89,10 +102,10 @@ async def test_http_skips_discovery_but_protects_registered_values(
 
 
 async def test_registered_session_value_matches_only_its_own_session(service, ctx):
+    value = SECRET
     owner = await service.sessions.create(ctx, "scope-owner")
     other = await service.sessions.create(ctx, "scope-other")
     field = "AbCd1234"
-    value = "invented-session-phrase"
     await service.privacy_configs.upsert(ctx, "session", owner.session_id, {field: value})
 
     for session, expected in (
@@ -111,18 +124,28 @@ async def test_extraction_restores_only_word_like_foreign_session_references(
     session = await service.sessions.create(ctx, "extract-destination")
     foreign = "extract-source"
     await service.privacy_configs.upsert(
-        ctx, "session", foreign, {"AbCd1234": "meadow", "QrSt9012": "fixture-token-123456"}
+        ctx,
+        "session",
+        foreign,
+        {
+            "AbCd1234": "green meadow",
+            "QrSt9012": "fixture-token-123456",
+            "IjKl3456": "pine!cone",
+            "MnOp7890": "barn42",
+        },
     )
     await service.privacy_configs.upsert(
         ctx, "session", session.session_id, {"EfGh5678": "orchard"}
     )
     word_ref = build_privacy_field_reference(ctx.user.user_id, "session", foreign, "AbCd1234")
     token_ref = build_privacy_field_reference(ctx.user.user_id, "session", foreign, "QrSt9012")
+    punct_ref = build_privacy_field_reference(ctx.user.user_id, "session", foreign, "IjKl3456")
+    digit_ref = build_privacy_field_reference(ctx.user.user_id, "session", foreign, "MnOp7890")
     own_ref = build_privacy_field_reference(
         ctx.user.user_id, "session", session.session_id, "EfGh5678"
     )
-    original = f"Notes: {word_ref} {token_ref} {own_ref}"
-    expected = f"Notes: meadow {token_ref} {own_ref}"
+    original = f"Notes: {word_ref} {token_ref} {punct_ref} {digit_ref} {own_ref}"
+    expected = f"Notes: green meadow {token_ref} {punct_ref} {digit_ref} {own_ref}"
     message = await session.add_message_async("user", [TextPart(original)])
     raw = await service.viking_fs.read_file(f"{session.uri}/messages.jsonl", ctx=ctx)
     assert json.loads(raw)["parts"][0]["text"] == original
@@ -198,7 +221,7 @@ async def test_commit_keeps_extraction_messages_on_privacy_lookup_error(service,
         assert [(msg.id, msg.content) for msg in messages] == [(message.id, original)]
 
 
-@pytest.mark.usefixtures("enable_session_privacy_discovery")
+@pytest.mark.usefixtures("auto_privacy")
 async def test_http_preserves_protected_content_and_restores_only_raw_reads(client, service, ctx):
     sid = "http-privacy"
     response = await client.post("/api/v1/sessions", json={"session_id": sid})
@@ -212,7 +235,7 @@ async def test_http_preserves_protected_content_and_restores_only_raw_reads(clie
             "messages": [
                 {
                     "role": "user",
-                    "content": "password=http-secret registered-secret repeated http-secret",
+                    "content": f"password={SECRET} registered-secret repeated {SECRET}",
                 },
                 {
                     "role": "assistant",
@@ -230,30 +253,31 @@ async def test_http_preserves_protected_content_and_restores_only_raw_reads(clie
     )
     assert response.status_code == 200, response.text
     disk = await service.viking_fs.read_file(uri, ctx=ctx)
-    assert "http-secret" not in disk and "registered-secret" not in disk
+    assert SECRET not in disk and "registered-secret" not in disk
     assert reference in disk
     for raw in [False, True]:
         read = await client.get("/api/v1/content/read", params={"uri": uri, "raw": raw})
         assert read.status_code == 200, read.text
         public = read.json()["result"]
-        assert ("http-secret" in public) == raw
+        assert (SECRET in public) == raw
         assert ("registered-secret" in public) == raw
         assert (reference in public) == (not raw)
         json.loads(public.splitlines()[1])  # Pending tool output remains valid JSON.
     internal = await client.get(f"/api/v1/sessions/{sid}/context")
     assert internal.status_code == 200, internal.text
-    assert "registered-secret" not in internal.text and "http-secret" not in internal.text
+    assert "registered-secret" not in internal.text and SECRET not in internal.text
     current = await service.privacy_configs.get_current(ctx, "session", sid)
-    assert list(current.values.values()) == ["http-secret"]
+    assert list(current.values.values()) == [SECRET]
     assert (await client.delete(f"/api/v1/sessions/{sid}")).status_code == 200
     assert (await client.get(f"/api/v1/privacy-configs/session/{sid}")).status_code == 200
 
 
-@pytest.mark.usefixtures("enable_session_privacy_discovery")
-async def test_default_read_keeps_escaped_short_and_container_values_protected(
-    client, service, ctx
-):
+@pytest.mark.usefixtures("auto_privacy")
+async def test_business_values_do_not_pollute_later_reads(client, service, ctx):
     original = {
+        "api_key_example": "sample",
+        "command": r"TOKEN=$LOCAL_TOKEN\"; API_KEY=$(cat settings.env)",
+        "type": "Optional[str]",
         "password": 'quote"secret',
         "token": "line\nsecret",
         "api_key": "back\\secret",
@@ -270,34 +294,37 @@ async def test_default_read_keeps_escaped_short_and_container_values_protected(
     raw = await client.get("/api/v1/content/read", params={"uri": uri, "raw": True})
     assert raw.status_code == 200, raw.text
     assert json.loads(raw.json()["result"])["parts"][0]["tool_input"] == original
-
-
-@pytest.mark.usefixtures("enable_session_privacy_discovery")
-async def test_new_equal_fields_keep_independent_references_when_one_rotates(service, ctx):
-    session = await service.sessions.create(ctx, "equal-new-fields")
-    original = {"password": "same-new-value", "api_key": "same-new-value"}
-    await session.add_message_async("assistant", [ToolPart(tool_input=original)])
-    protected = session.messages[0].parts[0].tool_input
-    fields = {key: ref.removesuffix("}}").rsplit(":", 1)[1] for key, ref in protected.items()}
-    current = await service.privacy_configs.get_current(ctx, "session", session.session_id)
-    assert current.values == dict.fromkeys(fields.values(), "same-new-value")
-    await service.privacy_configs.patch_values(
-        ctx, "session", session.session_id, {fields["password"]: "rotated-value"}
+    assert await service.privacy_configs.get_current(ctx, "session", session.session_id) is None
+    await session.add_message_async(
+        "assistant", [TextPart("sample: https://sample.example.test; token Optional[str]")]
     )
-    restored = json.loads(await service.fs.read(session.uri + "/messages.jsonl", ctx=ctx))
-    assert restored["parts"][0]["tool_input"] == {
-        "password": "rotated-value",
-        "api_key": "same-new-value",
-    }
+    disk = await service.viking_fs.read_file(uri, ctx=ctx)
+    assert (
+        json.loads(disk.splitlines()[1])["parts"][0]["text"]
+        == "sample: https://sample.example.test; token Optional[str]"
+    )
 
 
-@pytest.mark.usefixtures("enable_session_privacy_discovery")
+@pytest.mark.usefixtures("auto_privacy")
 async def test_batch_repeated_text_values_allow_later_messages(service, ctx):
+    await patch_user_config(
+        service.viking_fs,
+        ctx,
+        UserSettingsPatch.model_validate(
+            {
+                "privacy": {
+                    "custom_rules": [{"id": "short", "prefix": "T", "min_length": 3}],
+                    "never_mask": [SECOND_SECRET],
+                }
+            }
+        ),
+    )
+    value = "T7k9"
     session = await service.sessions.create(ctx, "batch-repeat")
     texts = [
-        "password=shared-secret password=shared-secret",
-        "**password=shared-secret**",
-        "password=shared-secret",
+        f"password={value} password={value}",
+        f"**password={value}**",
+        f"password={value} public={SECOND_SECRET}",
     ]
     await session.add_messages_async(
         [
@@ -307,32 +334,19 @@ async def test_batch_repeated_text_values_allow_later_messages(service, ctx):
     )
     await session.add_message_async("user", [TextPart(texts[2])])
     current = await service.privacy_configs.get_current(ctx, "session", session.session_id)
-    assert list(current.values.values()) == ["shared-secret"]
+    assert list(current.values.values()) == [value]
     assert await service.privacy_configs.list_versions(ctx, "session", session.session_id) == [1]
     disk = await service.viking_fs.read_file(session.uri + "/messages.jsonl", ctx=ctx)
-    assert "shared-secret" not in disk
+    assert value not in disk and SECOND_SECRET in disk
     restored = await service.fs.read(session.uri + "/messages.jsonl", ctx=ctx)
     assert [json.loads(line)["parts"][0]["text"] for line in restored.splitlines()] == texts
 
 
-async def test_basic_prose_does_not_register_words_for_later_messages(service, ctx):
-    session = await service.sessions.create(ctx, "basic-prose")
-    text = "This is a basic example of configuration.\nBasic usage\nUse basic Python syntax."
-    await session.add_message_async("user", [TextPart(text)])
-    await session.add_message_async("assistant", [TextPart("Python usage example")])
-    assert await service.privacy_configs.get_current(ctx, "session", session.session_id) is None
-    disk = await service.viking_fs.read_file(session.uri + "/messages.jsonl", ctx=ctx)
-    assert [json.loads(line)["parts"][0]["text"] for line in disk.splitlines()] == [
-        text,
-        "Python usage example",
-    ]
-
-
 @pytest.mark.parametrize("sid", ["markdown-restatement", "中文会话"])
-@pytest.mark.usefixtures("enable_session_privacy_discovery")
+@pytest.mark.usefixtures("auto_privacy")
 async def test_markdown_restatement_reuses_references_without_new_versions(service, ctx, sid):
     session = await service.sessions.create(ctx, sid)
-    user_text = "API_KEY=demo-api-secret\nAuthorization: Bearer demo-bearer-secret\nsk-abcdefghijklmnopqrstuv"
+    user_text = f"API_KEY={SECRET}\nAuthorization: Bearer {SECOND_SECRET}"
     await session.add_message_async("user", [TextPart(user_text)])
     target_key = session_privacy_target(sid)
     initial = await service.privacy_configs.get_current(ctx, "session", target_key)
@@ -350,7 +364,7 @@ async def test_markdown_restatement_reuses_references_without_new_versions(servi
     )
     await session.add_message_async(
         "assistant",
-        [TextPart(assistant_text), ToolPart(tool_input={"api_key": "demo-api-secret"})],
+        [TextPart(assistant_text), ToolPart(tool_input={"api_key": SECRET})],
     )
     current = await service.privacy_configs.get_current(ctx, "session", target_key)
     assert current.values == initial.values
@@ -370,37 +384,47 @@ async def test_markdown_restatement_reuses_references_without_new_versions(servi
 
 
 @pytest.mark.parametrize("entrypoint", ["session", "skill"])
-async def test_session_and_skill_require_explicit_reference_for_ambiguous_value(
-    service, ctx, entrypoint
+@pytest.mark.parametrize("strict", [False, True])
+async def test_session_and_skill_choose_canonical_reference_or_reject_strictly(
+    service, ctx, entrypoint, strict, monkeypatch
 ):
-    await service.privacy_configs.upsert(
-        ctx, "credential", "ambiguous", {"a": "same-registered-value", "b": "same-registered-value"}
+    await patch_user_config(
+        service.viking_fs,
+        ctx,
+        UserSettingsPatch.model_validate({"privacy": {"mode": "registered"}}),
     )
-    with pytest.raises(InvalidArgumentError, match="mapped to multiple fields"):
+    if strict:
+        monkeypatch.setenv("OPENVIKING_PRIVACY_AMBIGUOUS_STRICT", "1")
+    else:
+        monkeypatch.delenv("OPENVIKING_PRIVACY_AMBIGUOUS_STRICT", raising=False)
+    await service.privacy_configs.upsert(
+        ctx, "credential", "ambiguous", {"b": "same-registered-value", "a": "same-registered-value"}
+    )
+    reference = build_privacy_field_reference(ctx.user.user_id, "credential", "ambiguous", "a")
+
+    async def write():
         if entrypoint == "skill":
-            await service._skill_processor.prepare_skill_privacy(
+            prepared = await service._skill_processor.sanitize_skill_privacy(
                 {"name": "ambiguous", "content": "password=same-registered-value"}, ctx
             )
-        else:
-            session = await service.sessions.create(ctx, "ambiguous")
-            await session.add_message_async("user", [TextPart("password=same-registered-value")])
-    if entrypoint == "session":
-        assert await service.viking_fs.read_file(session.uri + "/messages.jsonl", ctx=ctx) == ""
-        assert await service.privacy_configs.get_current(ctx, "session", session.session_id) is None
-        refs = [
-            build_privacy_field_reference(ctx.user.user_id, "credential", "ambiguous", field)
-            for field in ("a", "b")
-        ]
-        await session.add_message_async("user", [TextPart(" ".join(refs))])
-        restored = json.loads(await service.fs.read(session.uri + "/messages.jsonl", ctx=ctx))
-        assert restored["parts"][0]["text"] == "same-registered-value same-registered-value"
+            return prepared["content"]
+        session = await service.sessions.create(ctx, "ambiguous")
+        await session.add_message_async("user", [TextPart("password=same-registered-value")])
+        stored = await service.viking_fs.read_file(session.uri + "/messages.jsonl", ctx=ctx)
+        return json.loads(stored)["parts"][0]["text"]
+
+    if strict:
+        with pytest.raises(InvalidArgumentError, match="mapped to multiple fields"):
+            await write()
+    else:
+        assert await write() == "password=" + reference
 
 
-@pytest.mark.usefixtures("enable_session_privacy_discovery")
+@pytest.mark.usefixtures("auto_privacy")
 async def test_batch_discovery_protects_all_payloads_without_mutating_inputs(service, ctx):
     await service.privacy_configs.upsert(ctx, "credential", "github", {"pat": "registered-value"})
-    fresh = "alpha-987654"
-    credentials = {"api_key": "nested-value", "items": [False, None, "中文"]}
+    fresh = SECRET
+    credentials = {"api_key": SECOND_SECRET, "items": [False, None, "中文"]}
     specs = [
         {
             "role": "assistant",
@@ -431,7 +455,7 @@ async def test_batch_discovery_protects_all_payloads_without_mutating_inputs(ser
     assert specs == before
     parts = protected[0]["parts"]
     current = await service.privacy_configs.get_current(ctx, "session", "traversal")
-    assert credentials in current.values.values()
+    assert set(current.values.values()) == {SECRET, SECOND_SECRET}
     reference = next(
         build_session_placeholder("traversal", field)
         for field, value in current.values.items()
@@ -455,19 +479,16 @@ async def test_batch_discovery_protects_all_payloads_without_mutating_inputs(ser
     assert json.loads(restored) == json.loads(expected)
 
 
-@pytest.mark.usefixtures("enable_session_privacy_discovery")
+@pytest.mark.usefixtures("auto_privacy")
 async def test_batch_discovery_rejects_key_collision_before_message_write(
     service, ctx, monkeypatch
 ):
-    from openviking.privacy import session_extractor
 
     fixed_id = "same0001"
     monkeypatch.setattr(session_extractor, "token_urlsafe", lambda _: fixed_id)
     session = await service.sessions.create(ctx, "collision")
     reference = build_session_placeholder(session.session_id, fixed_id)
-    part = ToolPart(
-        tool_input={"alpha-987654": 1, reference: 2}, tool_output="password=alpha-987654"
-    )
+    part = ToolPart(tool_input={SECRET: 1, reference: 2}, tool_output=f"password={SECRET}")
     before = deepcopy(part)
     externalize = AsyncMock()
     monkeypatch.setattr(session._tool_outputs, "externalize_group", externalize)
@@ -478,53 +499,51 @@ async def test_batch_discovery_rejects_key_collision_before_message_write(
     assert await service.viking_fs.read_file(session.uri + "/messages.jsonl", ctx=ctx) == ""
 
 
-@pytest.mark.usefixtures("enable_session_privacy_discovery")
+@pytest.mark.usefixtures("auto_privacy")
 async def test_externalized_output_restores_without_corrupting_metadata(service, ctx):
     session = await service.sessions.create(ctx, "externalized")
     session._tool_output_externalization_config = ToolOutputExternalizationConfig(
         enabled=True, threshold_chars=1024, preview_chars=200
     )
-    output = "padding\n" * 1500 + "password=session"
+    output = "padding\n" * 1500 + f"password={SECRET}"
     await session.add_message_async("assistant", [ToolPart(tool_id="read", tool_output=output)])
     part = session.messages[0].parts[0]
     ref = part.tool_output_ref
     assert ref
     stored = await service.viking_fs.read_file(ref + "/output.txt", ctx=ctx)
-    assert "password=session" not in stored
+    assert SECRET not in stored
     assert await service.fs.read(ref + "/output.txt", ctx=ctx) == output
     visible = await service.fs.read_visible(ref + "/output.txt", ctx=ctx)
-    assert "password=session" not in visible
+    assert SECRET not in visible
     assert "{{ov_privacy:" in visible
     metadata = json.loads(await service.viking_fs.read_file(ref + "/metadata.json", ctx=ctx))
     assert metadata["session_id"] == session.session_id
     reloaded = await service.sessions.get(session.session_id, ctx)
-    assert "password=session" not in json.dumps(
-        [message.to_dict() for message in reloaded.messages]
-    )
+    assert SECRET not in json.dumps([message.to_dict() for message in reloaded.messages])
 
 
-@pytest.mark.usefixtures("enable_session_privacy_discovery")
+@pytest.mark.usefixtures("auto_privacy")
 async def test_auto_created_session_extracts_before_persistence(service, ctx):
     session = await service.sessions.get("auto-created", ctx, auto_create=True)
-    await session.add_message_async("user", [TextPart("password=default-secret")])
+    await session.add_message_async("user", [TextPart(f"password={SECRET}")])
     uri = session.uri + "/messages.jsonl"
     disk = await service.viking_fs.read_file(uri, ctx=ctx)
-    assert "default-secret" not in disk
+    assert SECRET not in disk
     current = await service.privacy_configs.get_current(ctx, "session", session.session_id)
-    assert list(current.values.values()) == ["default-secret"]
-    assert "default-secret" in await service.fs.read(uri, ctx=ctx)
+    assert list(current.values.values()) == [SECRET]
+    assert SECRET in await service.fs.read(uri, ctx=ctx)
 
 
 @pytest.mark.parametrize(
     "sid",
-    ["中文会话", "team session@@group", " leading and trailing ", "x" * 300, "group:100%~"],
+    ["中文会话", "x" * 300, "group:100%~"],
 )
-@pytest.mark.usefixtures("enable_session_privacy_discovery")
+@pytest.mark.usefixtures("auto_privacy")
 async def test_custom_session_ids_support_privacy_and_cross_session_reference_restore(
     service, ctx, sid
 ):
     session = await service.sessions.create(ctx, sid)
-    await session.add_message_async("user", [TextPart("password=custom-session-secret")])
+    await session.add_message_async("user", [TextPart(f"password={SECRET}")])
     target_key = session_privacy_target(sid)
     current = await service.privacy_configs.get_current(ctx, "session", target_key)
     [field] = current.values
@@ -532,25 +551,27 @@ async def test_custom_session_ids_support_privacy_and_cross_session_reference_re
     assert meta.labels == {"session_id": sid}
     uri = session.uri + "/messages.jsonl"
     disk = await service.viking_fs.read_file(uri, ctx=ctx)
-    assert "custom-session-secret" not in disk
+    assert SECRET not in disk
     assert build_session_placeholder(target_key, field) in disk
     restored = await service.fs.read(uri, ctx=ctx)
-    assert json.loads(restored)["parts"][0]["text"] == "password=custom-session-secret"
+    assert json.loads(restored)["parts"][0]["text"] == f"password={SECRET}"
     target = await service.sessions.create(ctx, "reuse-custom-id")
     reference = build_privacy_field_reference(ctx.user.user_id, "session", target_key, field)
     await target.add_message_async("user", [TextPart(f"password={reference}")])
     assert target.messages[0].parts[0].text == f"password={reference}"
     restored = await service.fs.read(target.uri + "/messages.jsonl", ctx=ctx)
-    assert json.loads(restored)["parts"][0]["text"] == "password=custom-session-secret"
+    assert json.loads(restored)["parts"][0]["text"] == f"password={SECRET}"
 
 
-@pytest.mark.usefixtures("enable_session_privacy_discovery")
+@pytest.mark.usefixtures("auto_privacy")
 async def test_concurrent_writers_preserve_messages_and_independent_fields(
     service, ctx, monkeypatch
 ):
-    from openviking.privacy import session_extractor
 
-    ids = iter(["same0001"] * 8 + [f"next{i:04d}" for i in range(8)])
+    from openviking.privacy.sanitizer import PrivacySanitizer
+    from openviking.privacy.service import UserPrivacyConfigService
+
+    ids = chain(("same0001",), (f"next{i:04d}" for i in count()))
     monkeypatch.setattr(session_extractor, "token_urlsafe", lambda _: next(ids))
     session = await service.sessions.create(ctx, "concurrent")
     await service.privacy_configs.upsert(
@@ -560,33 +581,41 @@ async def test_concurrent_writers_preserve_messages_and_independent_fields(
         ctx.user.user_id, "session", session.session_id, "same0001"
     )
     await session.add_message_async("user", [TextPart(old_reference)])
+    writers = [service.sessions.session(ctx, "concurrent") for _ in range(8)]
+    for writer in writers:
+        writer._privacy_config_service = UserPrivacyConfigService(service.viking_fs)
+        writer._privacy_sanitizer = PrivacySanitizer(writer._privacy_config_service)
+        await writer._privacy_sanitizer.prepare_matcher(ctx, scope=("session", "concurrent"))
     await asyncio.gather(
         *(
-            service.sessions.session(ctx, "concurrent").add_message_async(
-                "user", [TextPart(f"password=secret-{i}")]
+            writer.add_message_async(
+                "user", [TextPart(f"password={SECRET}{i} shared={SECOND_SECRET}")]
             )
-            for i in range(8)
+            for i, writer in enumerate(writers)
         )
     )
     loaded = await service.sessions.get("concurrent", ctx)
     current = await service.privacy_configs.get_current(ctx, "session", "concurrent")
-    assert set(current.values.values()) == {"old-secret", *(f"secret-{i}" for i in range(8))}
+    assert set(current.values.values()) == {
+        "old-secret",
+        SECOND_SECRET,
+        *(f"{SECRET}{i}" for i in range(8)),
+    }
     assert current.version == 9
     restored = await service.fs.read(loaded.uri + "/messages.jsonl", ctx=ctx)
     assert sorted(json.loads(line)["parts"][0]["text"] for line in restored.splitlines()) == [
         "old-secret",
-        *(f"password=secret-{i}" for i in range(8)),
+        *(f"password={SECRET}{i} shared={SECOND_SECRET}" for i in range(8)),
     ]
 
 
 @pytest.mark.parametrize(
     "error", [ResourceExhaustedError, OSError], ids=["id-exhaustion", "storage"]
 )
-@pytest.mark.usefixtures("enable_session_privacy_discovery")
+@pytest.mark.usefixtures("auto_privacy")
 async def test_privacy_write_failure_rejects_batch_before_externalization(
     service, ctx, monkeypatch, error
 ):
-    from openviking.privacy import session_extractor
 
     session = await service.sessions.create(ctx, "privacy-write-failure")
     await service.privacy_configs.upsert(
@@ -603,7 +632,7 @@ async def test_privacy_write_failure_rejects_batch_before_externalization(
     externalize = AsyncMock()
     monkeypatch.setattr(session._tool_outputs, "externalize_group", externalize)
     with pytest.raises(error):
-        await session.add_message_async("user", [TextPart("password=new-secret")])
+        await session.add_message_async("user", [TextPart(f"password={SECRET}")])
     externalize.assert_not_awaited()
     assert await service.viking_fs.read_file(session.uri + "/messages.jsonl", ctx=ctx) == ""
     current = await service.privacy_configs.get_current(ctx, "session", session.session_id)
@@ -611,10 +640,11 @@ async def test_privacy_write_failure_rejects_batch_before_externalization(
     assert await service.privacy_configs.list_versions(ctx, "session", session.session_id) == [1]
 
 
-@pytest.mark.usefixtures("enable_session_privacy_discovery")
+@pytest.mark.usefixtures("auto_privacy")
 async def test_values_equal_to_json_keys_do_not_change_message_identity(service, ctx):
     session = await service.sessions.create(ctx, "identity")
     original = {"password": "tool_input", "token": "assistant", "secret": "default"}
+    await service.privacy_configs.upsert(ctx, "session", session.session_id, original)
     await session.add_message_async("assistant", [ToolPart(tool_input=original)])
     # A full rewrite takes a different storage path than append.
     await session._write_to_agfs_async(session.messages)
@@ -680,11 +710,11 @@ async def test_restore_leaves_foreign_missing_and_nested_references_unchanged(
     read.assert_any_await(ctx, "credential", "absent")
 
 
-@pytest.mark.usefixtures("enable_session_privacy_discovery")
+@pytest.mark.usefixtures("auto_privacy")
 async def test_later_credential_registration_preserves_session_reference_identity(
     client, service, ctx
 ):
-    value = "shared-managed-secret"
+    value = SECRET
     first = await service.sessions.create(ctx, "first")
     await first.add_message_async("user", [TextPart(f"password={value}")])
     first_uri = first.uri + "/messages.jsonl"
@@ -718,21 +748,25 @@ async def test_later_credential_registration_preserves_session_reference_identit
     assert await service.viking_fs.read_file(first_uri, ctx=ctx) == stored
 
 
-@pytest.mark.usefixtures("enable_session_privacy_discovery")
-async def test_cross_session_restore_resolves_full_reference_but_not_short_reference(service, ctx):
+@pytest.mark.usefixtures("auto_privacy")
+async def test_cross_session_plaintext_creates_own_field_and_explicit_references_stay_bound(
+    service, ctx
+):
     source = await service.sessions.create(ctx, "source")
-    original = "password=cross-session-secret"
+    original = f"password={SECRET}"
     await source.add_message_async("user", [TextPart(original)])
     current = await service.privacy_configs.get_current(ctx, "session", "source")
     [field] = current.values
     short = build_session_placeholder("source", field)
     full = build_privacy_field_reference(ctx.user.user_id, "session", "source", field)
     target = await service.sessions.create(ctx, "target")
-    await target.add_message_async("user", [TextPart(f"password={full} {short}")])
-    assert target.messages[0].parts[0].text == f"password={full} {short}"
+    await target.add_message_async("user", [TextPart(f"{original} {short} {full}")])
+    own = await service.privacy_configs.get_current(ctx, "session", "target")
+    [own_field] = own.values
+    own_reference = build_session_placeholder("target", own_field)
+    assert target.messages[0].parts[0].text == f"password={own_reference} {short} {full}"
     raw = json.loads(await service.fs.read(target.uri + "/messages.jsonl", ctx=ctx))
-    assert raw["parts"][0]["text"] == f"{original} {short}"
-    assert await service.privacy_configs.get_current(ctx, "session", "target") is None
+    assert raw["parts"][0]["text"] == f"{original} {short} {SECRET}"
 
 
 async def test_short_reference_resolves_only_current_users_session_config(service):

@@ -18,7 +18,8 @@
 # scripts/host-values.deny at run time.
 #
 # Rules for changes (docs/secret-handling.md):
-# - Allowlist by content only (regexes, stopwords). Do not add "paths".
+# - Allowlist by content (regexes, stopwords). Use "paths" only to narrow an
+#   exact line, with condition = "AND".
 # - After each change, run "sh tests/test_scan.sh". Its negative control
 #   proves that a synthetic token in a temporary file still gives a finding.
 # - To update gitleaks, take config/gitleaks.toml of the new version and
@@ -37,7 +38,7 @@
 # Rules instruct gitleaks on what should be considered a secret.
 # Allowlists instruct gitleaks on what is allowed, i.e. not a secret.
 
-title = "openviking secret scan (gitleaks v8.28.0 default rules, no path allowlists)"
+title = "openviking secret scan (gitleaks v8.28.0 default rules, no default path allowlists)"
 
 # TODO: change to [[allowlists]]
 [[allowlists]]
@@ -3200,13 +3201,13 @@ regexes = [
 description = "Exact upstream privacy and MCP synthetic fixture lines"
 regexTarget = "line"
 regexes = [
-    # tests/unit/test_privacy_rules.py:37; line hash 9cf77ab72183f9d2d2e8 976937aa37aff57af416
+    # tests/unit/test_privacy_rules.py:37; historical line hash 9cf77ab72183f9d2d2e8 976937aa37aff57af416
     '''(?m)^    \+ \["AKIA[A]BCDEFGHIJKLMNOP", "ASIA[A]BCDEFGHIJKLMNOP"\],$''',
-    # tests/unit/test_privacy_rules.py:77; line hash 42c5c946a6558db17c2d 083c3b75b6b4ac2f6c2a
+    # tests/unit/test_privacy_rules.py:77; historical line hash 42c5c946a6558db17c2d 083c3b75b6b4ac2f6c2a
     '''(?m)^        \(f"curl -uuser:\{BODY\} url", f"user:\{BODY\}"\),$''',
     # tests/server/oauth/test_mcp_www_authenticate.py:73; line hash d4ee8cdf12e28469d7df 77215401ef8fc384a4de
     '''(?m)^        return api_key == "root-test-[1]234567890abcd"$''',
-    # tests/unit/session/test_privacy.py:171; line hash eff3339bab55a3dfe74c fa5a6438b6277617f79b
+    # tests/unit/session/test_privacy.py:171; historical line hash eff3339bab55a3dfe74c fa5a6438b6277617f79b
     '''(?m)^    key = "sk-proj-[1]2345678901234567890_api_key"$''',
     # examples/memory-plugin-shared/capture-utils.test.mjs:249; line hash dcbcb445e9985d6553e6 313a8adec9de4838990e
     '''(?m)^    tool_input: \{ command: "curl -H 'Authorization: sk_[A]BCDEF'", env: \["KEY=sk_[X]YZ"\], timeout: 30 \},$''',
@@ -3264,4 +3265,36 @@ regexes = [
     # curl -H 'Authorization: Bearer bearer-value' in a redaction test
     # (1 finding; also in the private history, which is not rewritten)
     '''^bearer-value$''',
+]
+
+[[allowlists]]
+description = "Exact synthetic privacy detector fixtures in privacy_extractor.rs"
+condition = "AND"
+paths = ['''(?:^|/)crates/ragfs/src/privacy_extractor\.rs$''']
+regexTarget = "line"
+regexes = [
+    # crates/ragfs/src/privacy_extractor.rs:411; line hash cea80cba1b98e832dc29 eef7f01a751e8f4c0717
+    '''(?m)^            "-----BEGIN PRIVAT[E] KEY-----\\n",$''',
+]
+
+[[allowlists]]
+description = "Exact synthetic privacy detector fixtures in privacy_extractor_rules.json"
+condition = "AND"
+paths = ['''(?:^|/)crates/ragfs/src/privacy_extractor_rules\.json$''']
+regexTarget = "line"
+regexes = [
+    # crates/ragfs/src/privacy_extractor_rules.json:52; line hash d49d96dbad7d1f5bfa5a 741e56a8658e36b0f4dc
+    '''(?m)^        \["-----BEGIN PRIVAT[E] KEY-----\\n", "YWJjZGVmZw==\\n", "-----END PRIVAT[E] KEY-----"\],$''',
+    # crates/ragfs/src/privacy_extractor_rules.json:54; line hash 351bdde3d8bd7a1dd50f 68c41a4ce3b7f16d0efa
+    '''(?m)^        \["-----BEGIN ENCRYPTED PRIVAT[E] KEY-----\\n", "YWJjZGVmZw==\\n", "-----END ENCRYPTED PRIVAT[E] KEY-----"\]$''',
+    # crates/ragfs/src/privacy_extractor_rules.json:58; line hash 907cfbdc6ded8a426ee4 12b52fa5d894897325d8
+    '''(?m)^        \["-----BEGIN RSA PRIVAT[E] KEY-----\\n", "YWJjZGVmZw==\\n", "-----END EC PRIVAT[E] KEY-----"\],$''',
+    # crates/ragfs/src/privacy_extractor_rules.json:87; line hash fd6f1b4050232ce6ee71 32115b73966854294625
+    '''(?m)^        \["sk-[a]nt-api03-", "\x61\x42\x33\x64\x45\x35\x67\x48\x37\x6a\x4b\x39\x6d\x4e\x32\x70\x51\x34\x73\x54\x36\x76\x57\x38\x79\x5a\x30\x63\x46\x31\x72\x55"\],$''',
+    # crates/ragfs/src/privacy_extractor_rules.json:89; line hash 247b255e7d7352e6697f e5835e93cbde9b102532
+    '''(?m)^        \["sk-[a]nt-api01-", "\x61\x42\x33\x64\x45\x35\x67\x48\x37\x6a\x4b\x39\x6d\x4e\x32\x70\x51\x34\x73\x54\x36\x76\x57\x38\x79\x5a\x30\x63\x46\x31\x72\x55"\]$''',
+    # crates/ragfs/src/privacy_extractor_rules.json:92; line hash cee75f0836dbb0be014c 16ec50bdf3337bb61fab
+    '''(?m)^        \["sk-[a]nt-api03-", "\x61\x42\x33\x64\x45\x35\x67\x48\x37\x6a\x4b\x39\x6d\x4e\x32\x70\x51\x34\x73"\],$''',
+    # crates/ragfs/src/privacy_extractor_rules.json:95; line hash 20dcb202db8eb1f2cf6e 963a719ab7f395072873
+    '''(?m)^        \["sk-[a]nt-api99-", "\x61\x42\x33\x64\x45\x35\x67\x48\x37\x6a\x4b\x39\x6d\x4e\x32\x70\x51\x34\x73\x54\x36\x76\x57\x38\x79\x5a\x30\x63\x46\x31\x72\x55"\]$''',
 ]

@@ -79,6 +79,24 @@ jobs:
         uses: https://github.com/actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '24'
+      - name: 'Betterleaks at the pin of scripts/scan.sh'
+        run: |
+          set -eu
+          version=$(sed -n 's/^BETTERLEAKS_VERSION=//p' scripts/scan.sh)
+          case "$(uname -s)/$(uname -m)" in
+            Linux/x86_64) platform=linux_x64; sum=f8b185a39ffcece2a1ca82bf3a4e7435cd81963ffd16b7a9128daf75f35f6de7; verify="sha256sum -c" ;;
+            Darwin/arm64) platform=darwin_arm64; sum=83dd7eaab13d44a1e8e347a17064cdef153a1478db473276d41b38d55613d3f2; verify="shasum -a 256 -c" ;;
+            *) echo "no pinned Betterleaks archive for $(uname -s)/$(uname -m)" >&2; exit 1 ;;
+          esac
+          archive="betterleaks_${version}_$platform.tar.gz"
+          dir="$RUNNER_TEMP/betterleaks"
+          mkdir -p "$dir/bin"
+          cd "$dir"
+          curl -fsSLO "https://github.com/betterleaks/betterleaks/releases/download/v$version/$archive"
+          echo "$sum  $archive" | $verify
+          tar -xzf "$archive" -C bin betterleaks
+          bin/betterleaks version
+          echo "$dir/bin" >> "$GITHUB_PATH"
       - name: 'Qualify, read notes and integrate one candidate'
         env:
           UPDATE_WORK: '${{ runner.temp }}/openviking-update-${{ github.run_id }}-${{ github.run_attempt }}'

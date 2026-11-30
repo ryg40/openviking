@@ -37,9 +37,24 @@ jobs:
       - name: 'Require full history'
         run: |
           test "$(git rev-parse --is-shallow-repository)" = false
-      - name: 'Scanner image'
+      - name: 'Betterleaks at the pin of scripts/scan.sh'
         run: |
-          docker pull "$(sed -n 's/^GITLEAKS_IMAGE=${GITLEAKS_IMAGE:-\(.*\)}$/\1/p' scripts/scan.sh)"
+          set -eu
+          version=$(sed -n 's/^BETTERLEAKS_VERSION=//p' scripts/scan.sh)
+          case "$(uname -s)/$(uname -m)" in
+            Linux/x86_64) platform=linux_x64; sum=f8b185a39ffcece2a1ca82bf3a4e7435cd81963ffd16b7a9128daf75f35f6de7; verify="sha256sum -c" ;;
+            Darwin/arm64) platform=darwin_arm64; sum=83dd7eaab13d44a1e8e347a17064cdef153a1478db473276d41b38d55613d3f2; verify="shasum -a 256 -c" ;;
+            *) echo "no pinned Betterleaks archive for $(uname -s)/$(uname -m)" >&2; exit 1 ;;
+          esac
+          archive="betterleaks_${version}_$platform.tar.gz"
+          dir="$RUNNER_TEMP/betterleaks"
+          mkdir -p "$dir/bin"
+          cd "$dir"
+          curl -fsSLO "https://github.com/betterleaks/betterleaks/releases/download/v$version/$archive"
+          echo "$sum  $archive" | $verify
+          tar -xzf "$archive" -C bin betterleaks
+          bin/betterleaks version
+          echo "$dir/bin" >> "$GITHUB_PATH"
       - name: 'Tree and history scans'
         run: |
           SCAN_REF="$CI_REF" sh scripts/scan.sh tree
@@ -74,9 +89,24 @@ jobs:
         run: |
           sh scripts/setup-remotes.sh
           sh scripts/fetch-upstream.sh "$(awk -F '\t' '$1 == "tag" { print $2 }' scripts/upstream-base)"
-      - name: 'Scanner image'
+      - name: 'Betterleaks at the pin of scripts/scan.sh'
         run: |
-          docker pull "$(sed -n 's/^GITLEAKS_IMAGE=${GITLEAKS_IMAGE:-\(.*\)}$/\1/p' scripts/scan.sh)"
+          set -eu
+          version=$(sed -n 's/^BETTERLEAKS_VERSION=//p' scripts/scan.sh)
+          case "$(uname -s)/$(uname -m)" in
+            Linux/x86_64) platform=linux_x64; sum=f8b185a39ffcece2a1ca82bf3a4e7435cd81963ffd16b7a9128daf75f35f6de7; verify="sha256sum -c" ;;
+            Darwin/arm64) platform=darwin_arm64; sum=83dd7eaab13d44a1e8e347a17064cdef153a1478db473276d41b38d55613d3f2; verify="shasum -a 256 -c" ;;
+            *) echo "no pinned Betterleaks archive for $(uname -s)/$(uname -m)" >&2; exit 1 ;;
+          esac
+          archive="betterleaks_${version}_$platform.tar.gz"
+          dir="$RUNNER_TEMP/betterleaks"
+          mkdir -p "$dir/bin"
+          cd "$dir"
+          curl -fsSLO "https://github.com/betterleaks/betterleaks/releases/download/v$version/$archive"
+          echo "$sum  $archive" | $verify
+          tar -xzf "$archive" -C bin betterleaks
+          bin/betterleaks version
+          echo "$dir/bin" >> "$GITHUB_PATH"
       - name: 'Scanner controls'
         run: |
           sh tests/test_scan.sh

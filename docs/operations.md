@@ -210,17 +210,23 @@ The build side is in [branches.md](branches.md), "Sync to a new upstream release
    ```
 
 5. Set `OPENVIKING_IMAGE` in `.env` to the new tag. Check with `docker compose config --quiet`.
-6. Start: `docker compose up -d`. Compose replaces the container.
-7. Wait for `healthy`, then run `python3 scripts/verify.py <base URL>`.
-8. Run one authenticated call and one search with a client, for example `ov`. `verify.py` checks only health and the refusal without a key.
+6. Only when your QueueFS queues are in Redis (`queuefs.backend` is `cache`; the default kit queue is local): drain the shared queues and stop the old workers.
+   The Redis layout of this upstream release is not compatible with older versions. Upgrade producers and consumers together.
+   Mixed versions and an automatic backlog migration are not supported. The native extension and the Python server change together.
+   A file backup does not roll back a shared queue. See the upstream release notes and [Queue lifecycle](en/concepts/16-queue-lifecycle.md).
+7. Start: `docker compose up -d`. Compose replaces the container.
+8. Wait for `healthy`, then run `python3 scripts/verify.py <base URL>`.
+9. Run one authenticated call and one search with a client, for example `ov`. `verify.py` checks only health and the refusal without a key.
 
-Not verified: that a newer version keeps the state format of `data/` compatible with the older one. Read the upstream release notes for migrations before step 6.
+Not verified: that a newer version keeps the state format of `data/` compatible with the older one. Read the upstream release notes for migrations before step 7.
 
 ## Rollback
 
 A rollback returns to the recorded image and, when the state changed in an incompatible way, to the backup of `data/`.
 
 Warning: a restore of `data/` replaces all state that the service wrote after the backup.
+
+A restore of `data/` does not roll back a shared queue in Redis.
 
 1. Stop the service: `docker compose stop openviking`.
 2. Set `OPENVIKING_IMAGE` in `.env` back to the recorded image. For a local build, check that the image ID is the recorded one:

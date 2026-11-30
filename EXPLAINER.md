@@ -63,7 +63,7 @@ The install kit makes no named Docker volume and writes no file in your home dir
 | Network `openviking_default` | The local Docker | Step 9 | The default network of the Compose project. |
 | Published port | `127.0.0.1:1933` on the host | Step 9 | It maps to port 1933 of the container. Loopback only. |
 | Server state | `data/data/` in the clone | Step 9 | The workspace that the server writes (`storage.workspace`). |
-| Scanner image | The local Docker | Step 13 | `gitleaks`, pinned by digest. |
+| Scanner binary | A directory on `PATH` | Step 13 | `betterleaks`, at the version that `scripts/scan.sh` requires. |
 | Temporary files | `$TMPDIR` (default `/tmp`) | Steps 12 and 14 | Each script removes its files when it ends. |
 | Git hooks (optional) | `.git/scan-hooks/` and the key `core.hooksPath` | [Install the Git hooks](#install-the-git-hooks) | Three hook files. |
 | Host override (optional) | `.local/compose.host.yaml` and the line `COMPOSE_FILE` in `.env` | [Add a host override file](#add-a-host-override-file) | Compose settings of one machine. Git ignores `.local/`. |
@@ -676,26 +676,24 @@ Variables: `TEST_NAME_PREFIX`, `EXPECTED_VERSION`, `EXPECTED_USER`, `HEALTH_TIME
 
 </details>
 
-### Step 13. Get the scanner image
+### Step 13. Check the scanner binary
 
 ```sh
-docker pull "$(sed -n 's/^GITLEAKS_IMAGE=${GITLEAKS_IMAGE:-\(.*\)}$/\1/p' scripts/scan.sh)"
+betterleaks version
 ```
 
-The scan of step 14 runs the program `gitleaks` from this image.
-The reference has a digest, so Docker gets exactly the image that the scan expects.
-You do this one time for each machine. After that, the scan needs no network.
+The scan of step 14 runs the program `betterleaks` from `PATH`.
+Install it one time for each machine: [secret handling](docs/secret-handling.md#scanner) gives the steps. After that, the scan needs no network.
 
-Expected result: the pull ends without an error.
+Expected result: the command prints the version of `BETTERLEAKS_VERSION` in `scripts/scan.sh`.
 
 <details>
-<summary>Details: the scanner image</summary>
+<summary>Details: the scanner binary</summary>
 
-- The quick start block of [README.md](README.md) pulls this image before the scan. [Secret handling](docs/secret-handling.md), section "Scanner", uses the same reference.
-- The reference is the default of `GITLEAKS_IMAGE` in `scripts/scan.sh`. Use the reference of that line if it differs from the command above.
-- Without the image, `scripts/scan.sh` stops with exit code 2 and prints the `docker pull` command.
-- The scan never pulls the image itself.
-- Without Docker, the scan requires the `GITLEAKS_VERSION` from `scripts/scan.sh` in `PATH`. `SCAN_ENGINE` selects the engine.
+- The quick start block of [README.md](README.md) runs this command before the scan.
+- Without the binary, or with another version, `scripts/scan.sh` stops with exit code 2 and names the required version.
+- The scan never downloads the binary itself.
+- `BETTERLEAKS_BIN` selects another name or path of the binary.
 
 </details>
 
@@ -726,14 +724,14 @@ After step 3, the second line ends with `(<tag>, base commit)`.
 
 The script does these actions in this order:
 
-1. It selects the engine. With Docker, the scanner image must be present.
+1. It checks that the Betterleaks binary is present and has the required version.
 2. It makes a work directory `$TMPDIR/scan.XXXXXX`. It removes the directory when it ends.
 3. It builds the rule file from `.gitleaks.toml`, `scripts/host-values.deny` and `scripts/host-values.regex`. It adds `.local/host-values.deny` when that file exists.
 4. It reads `scripts/upstream-base`.
 5. It sets the level for host values: `fail` on the branch `portable` and on a tag `portable-v*`, else `warn`.
 6. It copies the tracked files of the working tree into the work directory. It adds the staged content that differs.
 7. It runs the policy checks on each file.
-8. It runs `gitleaks` on the copy.
+8. It runs `betterleaks` on the copy.
 9. It drops the host-value findings in upstream content.
 10. It prints one line for each finding, then the summary line.
 
@@ -743,11 +741,11 @@ The three kinds of finding:
 | --- | --- | --- |
 | Secret | `.gitleaks.toml` | Always fails. |
 | Host value | `scripts/host-values.deny`, `scripts/host-values.regex` and the optional `.local/host-values.deny` | Fails at level `fail`. Prints a warning at level `warn`. |
-| Policy | A tracked archive, database dump or Git bundle, a tracked file in `.local/`, a tracked file with the name `.gitleaksignore` or `.gitleaksbaseline` | Always fails. |
+| Policy | A tracked archive, database dump or Git bundle, a tracked file in `.local/`, a tracked file with the name `.gitleaksignore`, `.gitleaksbaseline`, `.betterleaksignore` or `.betterleaksbaseline` | Always fails. |
 
 Other facts of the scan:
 
-- With Docker, `gitleaks` runs in a container with the name `scan-gitleaks-<process ID>-<number>`. The container has no network, mounts the work directory read-only and is removed at the end.
+- The scan runs the binary directly. It starts no container and needs no network.
 - The output gives the file, the line and the rule. It does not give the secret value.
 - The scan does not read untracked and ignored files: `.env`, `data/` and `.local/`.
 - Upstream content: the upstream tree holds example keys and example addresses. The scan accepts a host-value finding in a file that is equal to the upstream file.
@@ -851,7 +849,7 @@ Then `sh scripts/install-hooks.sh --check` prints a line that starts with `ok:`.
 
 - The copy in `.git/scan-hooks/` is the dispatcher. It runs `scripts/git-hooks/<hook>` of the working tree where the hook runs.
 - The push guard applies to each remote other than `origin` and `upstream`. Such a remote takes only `portable` and `portable-v*`.
-- With the Docker scanner engine, the commit or the push stops without Docker or the scanner image.
+- The commit or the push stops without the Betterleaks binary of the required version.
 - The public check needs Git, POSIX `sh` and Python 3.
 - `git commit --no-verify` and `git push --no-verify` skip the hooks.
 - Run the script again after the clone moves to another path. `--check` reports that case.
@@ -871,8 +869,8 @@ Warning: step 5 deletes `data/` and `.env`: all stored content, the server confi
    Compose removes the container and the network `openviking_default`. `data/` stays.
 2. Remove the image: `docker image rm openviking:local`.
    Use the value of `OPENVIKING_IMAGE` if you changed it.
-3. Remove the scanner image: `docker image rm <reference of step 13>`.
-   Skip this step if another repository uses the same image.
+3. Delete the `betterleaks` binary of step 13.
+   Skip this step if another repository uses the binary.
 4. Remove the build cache: `docker buildx prune`.
    Skip this step if you build other projects on this machine.
 5. Delete the clone: `cd .. && rm -rf openviking`.
@@ -883,7 +881,7 @@ Warning: `docker buildx prune` removes the unused build cache of each project on
 <details>
 <summary>Details: what stays and what needs more rights</summary>
 
-- The install kit leaves nothing outside the clone, the local Docker and `$TMPDIR`. After the five steps, no file and no Docker object of the install stays.
+- The install kit leaves nothing outside the clone, the local Docker, `$TMPDIR` and the scanner binary that you installed. After the five steps, no file and no Docker object of the install stays.
 - On a Linux host, the files that the container wrote into `data/` belong to root. If `rm` refuses, run the `rm` command with `sudo`.
 - To keep the clone and remove only the hooks, run `sh scripts/install-hooks.sh --uninstall`.
 - To keep the clone and remove only the remote `upstream`, see [remotes](docs/remotes.md), section "Remove the remote `upstream`".
@@ -905,7 +903,7 @@ The steps are the same as on Linux. The table gives the differences.
 | 7 | Build with `BUILD_ENGINE=podman sh scripts/build.sh gateway`. The build uses native `linux/arm64`. The `test` and `release` targets need BuildKit and run on Linux. `BUILD_ENGINE=podman` refuses both targets. The Podman path passed on Linux `amd64` with Podman 5.8.7; this is not a Mac result. Not verified: an `arm64` build, the `arm64` image at run time or the scripts with macOS BSD tools. |
 | 8 to 10 | Use `podman compose config --quiet`, `podman compose up -d` and `podman compose ps`, with the same arguments. Keep `pull_policy: never` and the health check of `compose.yaml`. These commands and `pull_policy: never` passed on Linux `amd64` with Podman 5.8.7. Not verified: an automatic health check run with Podman, or these commands on a Mac. |
 | 12 | Run `sh tests/test_image.sh openviking:local` with the Docker CLI against the Podman socket. `tests/test_compose.sh` also needs the Docker Compose plugin. `tests/test_image.sh` passed on Linux `amd64` with Podman 5.8.7. Not verified: `tests/test_compose.sh` with Podman, or either test on a Mac. |
-| 13 and 14 | Use `podman pull` with the scanner reference of step 13. Run `SCAN_ENGINE=docker sh scripts/scan.sh tree`. The scanner uses the Docker CLI against the same Podman socket. Not verified: the scan with Podman. |
+| 13 and 14 | Install the macOS archive of Betterleaks ([Mac](docs/mac.md) gives the source). The scan of step 14 uses no container. Not verified: the scan on a Mac. |
 
 A successful health check can mark the container healthy during the 60 s startup grace period.
 An isolated Linux Docker test first passed at 10.2 s; this is not a Mac timing guarantee.
@@ -950,7 +948,7 @@ Tests:
 | `tests/test_image.sh` | `sh tests/test_image.sh <image>` | Docker, a built image | The image: labels, user, no state, `/health`, version, refusal without a key. |
 | `tests/test_compose.sh` | `OPENVIKING_IMAGE=<image> sh tests/test_compose.sh` | Docker Compose, a built image | `compose.yaml` in a temporary copy: `config`, `up -d` without a pull, health, `scripts/verify.py`, loopback port. |
 | `tests/test_setup_remotes.sh` | `sh tests/test_setup_remotes.sh` | Git | `scripts/setup-remotes.sh` and `scripts/fetch-upstream.sh` against a local bare repository. |
-| `tests/test_scan.sh` | `sh tests/test_scan.sh` | Docker, the scanner image | `scripts/scan.sh`, the hooks and `scripts/install-hooks.sh` in temporary repositories. |
+| `tests/test_scan.sh` | `sh tests/test_scan.sh` | The scanner binary | `scripts/scan.sh`, the hooks and `scripts/install-hooks.sh` in temporary repositories. |
 | `tests/test_public_check.sh` | `sh tests/test_public_check.sh` | Git, POSIX `sh`, Python 3 | Word classes, document references, freshness, pins, tree rules, upstream maps and pushed-object hook checks. No network or container. |
 | `tests/test_workflows.sh` | `sh tests/test_workflows.sh` | Git, POSIX `sh`, Python 3 | The strict YAML subset, run lines, pinned actions and build conditions. Uses the standard library; no YAML package, network or job execution. |
 | `tests/test_build_version.sh` | `sh tests/test_build_version.sh` | Git | The version step of `scripts/build.sh` on a branch without upstream history. It builds no image. |
@@ -986,7 +984,7 @@ Data files of the checks and the build:
 | `scripts/upstream-blobs.json` | The generated upstream path and blob map. The public check uses it when the upstream commit is absent. |
 | `scripts/host-values.deny` | The tracked deny list: literal patterns of host values. It holds generic patterns only. |
 | `scripts/host-values.regex` | Regular expressions for private network addresses. |
-| `.gitleaks.toml` | The secret rules of `gitleaks` and the content allowlists for upstream example values. |
+| `.gitleaks.toml` | The secret rules (the `gitleaks` rule set) and the content allowlists for upstream example values. |
 | `.local/host-values.deny` | Optional and not tracked: the host values of one machine. |
 
 The directories `scripts/build_support/` and `scripts/maintenance/` are upstream files, not parts of the install kit.
@@ -1066,12 +1064,10 @@ Build arguments of the `Dockerfile`:
 
 | Variable | Default | Effect |
 | --- | --- | --- |
-| `GITLEAKS_IMAGE` | The pinned reference of step 13 | Another scanner image reference, for a mirror. |
-| `SCAN_ENGINE` | `auto` | `auto` uses Docker when it is available, else a `gitleaks` binary. `docker` and `binary` select one engine. |
+| `BETTERLEAKS_BIN` | `betterleaks` | The name or path of the Betterleaks binary. |
 | `SCAN_REF` | Not set: the current branch and the tags at `HEAD` | The ref that sets the default level. |
-| `SCAN_NAME_PREFIX` | `scan-` | The name prefix of the helper containers. |
+| `SCAN_NAME_PREFIX` | `scan-` | The name prefix of the helper container of the mode `image`. |
 | `SCAN_EXCLUDE_UPSTREAM` | Not set | `1` excludes the upstream commits from an explicit `history` range. The hook `pre-push` sets it. |
-| `SCAN_IMAGE_METHOD` | `mount` | For `image <image>`: use a Docker image mount. Another value, a failed mount or the binary engine uses `docker export`. No effect with a base image. |
 | `TMPDIR` | `/tmp` | The parent of the work directory. The tests also use it. |
 
 Tests:
@@ -1120,7 +1116,7 @@ The table lists the facts that are written as text and can change with a release
 | The upstream tag and computed version | The `awk` command reads `scripts/upstream-base`; `scripts/build.sh` computes the version | Step 3, step 7; the format example is illustrative only | Tag lookup and computed variable defaults. Copied upstream pins fail. |
 | The base image names | The `ARG` lines `RUST_IMAGE`, `NODE_IMAGE` and `PYTHON_IMAGE` of the `Dockerfile` | [What the image holds](#what-the-image-holds); the build argument table keeps source pointers | Three stage cells and the build argument source pointers. |
 | The base image digests | The `ARG` lines `RUST_DIGEST`, `NODE_DIGEST` and `PYTHON_DIGEST` of the `Dockerfile` | Not written in this file. Nothing to change. | No copied digest. Source and bake defaults must agree. |
-| The scanner image reference | The `sed` command reads the default from `GITLEAKS_IMAGE=` in `scripts/scan.sh` | Step 13 and the README quick start | The scanner lookup command, not a copied reference. |
+| The scanner version | `BETTERLEAKS_VERSION=` in `scripts/scan.sh` | Not written in this file. Step 13 and the README quick start run `betterleaks version`. | The command `betterleaks version`, not a copied version. |
 | The stages, the Debian packages and the extras | The `Dockerfile` | [What the image holds](#what-the-image-holds) | Base image names only. |
 | The commands in the image | `[project.scripts]` in `pyproject.toml`, and the `COPY` lines of the runtime stage | [What the image holds](#what-the-image-holds) | No command inventory check. |
 | The server port and the VikingBot port | `compose.yaml`, and `VIKINGBOT_DEFAULT_PORT` in `openviking/server/bootstrap.py` | [Processes, ports and configuration files](#processes-ports-and-configuration-files) | Container and Compose variable defaults, not the VikingBot port. |
@@ -1140,7 +1136,7 @@ Facts without a contract still need a source comparison.
 To refresh the file:
 
 1. Compare the quick start block of [README.md](README.md) with the 14 steps.
-   Each command of the block must be in one step, including the scanner pull in step 13.
+   Each command of the block must be in one step, including the scanner check in step 13.
 2. Compare each row of the table above with its source.
    Change the text of this file where the source changed.
 3. Keep the frontmatter: a non-empty `type` and the four fields.

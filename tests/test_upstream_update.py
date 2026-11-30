@@ -30,7 +30,7 @@ class FakeRegistry:
         if argv[:2] == ["git", "ls-remote"]:
             tag = (
                 self.pinned["upstream"] if argv[-1] == update.UPSTREAM
-                else self.pinned["scanner"].split(":", 1)[1].split("@", 1)[0]
+                else self.pinned["scanner"]
             )
             tags = [tag]
             if argv[-1] == update.UPSTREAM:
@@ -40,10 +40,8 @@ class FakeRegistry:
             return 0, "\n".join("a" * 40 + "\trefs/tags/" + t for t in tags), 0
         if argv[:4] == ["docker", "buildx", "imagetools", "inspect"]:
             image = argv[-1]
-            matching = (p["digest"] for p in self.pinned["images"].values()
-                        if p["image"] == image)
-            digest = next(matching,
-                          self.pinned["scanner"].split("@")[1])
+            digest = next(p["digest"] for p in self.pinned["images"].values()
+                          if p["image"] == image)
             if self.new_digest and image == self.pinned["images"]["rust"]["image"]:
                 digest = HASH
             return 0, "Digest: " + digest + "\n", 0
@@ -83,7 +81,7 @@ class Tests(unittest.TestCase):
         self.assertIn("v0.4.12.dev02", result["prereleases"])
         records = {r["kind"]: r for r in result["inputs"] if r["kind"] != "base-digest"}
         self.assertEqual(records["upstream-tag"]["latest"], "v12.34.56.1")
-        self.assertIn(":v12.34.56.1@", records["scanner"]["latest"])
+        self.assertEqual(records["scanner"]["latest"], "v12.34.56.1")
         self.assertEqual(records["uv"]["latest"], "12.34.56.1")
         for item in records.values():
             self.assertTrue(item["proposed"])
@@ -94,7 +92,7 @@ class Tests(unittest.TestCase):
         spec.loader.exec_module(propose)
         for kind, latest, target in (
             ("upstream-tag", "v12.34.56.1", "v12.34.56.1"),
-            ("scanner", "example/scanner:v12.34.56.1@" + HASH, "v12.34.56.1"),
+            ("scanner", "v12.34.56.1", "v12.34.56.1"),
             ("uv", "12.34.56.1", "12.34.56.1"),
         ):
             with self.subTest(kind=kind):
@@ -494,7 +492,7 @@ class FixtureTests(unittest.TestCase):
         self.assertEqual(result["branch"], "sync/v99.1.1.1")
         registry = FakeRegistry()
         update.patch_pin(self.repo, "scanner", "v99.2.3.4", registry, None)
-        self.assertIn(":v99.2.3.4@", update.pins(self.repo)["scanner"])
+        self.assertEqual(update.pins(self.repo)["scanner"], "v99.2.3.4")
         wheels = [{"filename": f"uv-99.2.3.4-py3-none-{lib}_{arch}.whl",
                    "digests": {"sha256": str(i) * 64}}
                   for i, (lib, arch) in enumerate((("manylinux", "x86_64"), ("manylinux", "aarch64"),
@@ -569,7 +567,7 @@ class FixtureTests(unittest.TestCase):
         update.patch_pin(self.repo, "uv", "99.2.3", registry, lambda url: {"urls": wheels})
         self.assertEqual(update.pins(self.repo)["uv"], "99.2.3")
         update.patch_pin(self.repo, "scanner", "v99.0.0", registry, None)
-        self.assertIn(":v99.0.0@", update.pins(self.repo)["scanner"])
+        self.assertEqual(update.pins(self.repo)["scanner"], "v99.0.0")
 
     def test_missing_workflow_does_not_hide_other_conflicts(self):
         (self.repo / "README.md").write_text("local\n")

@@ -19,6 +19,76 @@
   ],
   "exceptions": [
     {
+      "rule": "machine-path",
+      "line_blob": "23e981456f70960311f33f2e38b30afbce48c51c",
+      "reason": "Upstream Admin API example for account users, not a host path."
+    },
+    {
+      "rule": "machine-path",
+      "line_blob": "24800438745d2ba9bc69df83b0ffa0219a786604",
+      "reason": "Upstream Admin API example for account users, not a host path."
+    },
+    {
+      "rule": "machine-path",
+      "line_blob": "496c79a41f0c51f8a2f775366a5f46a2bed1ea68",
+      "reason": "Upstream Admin API example for account users, not a host path."
+    },
+    {
+      "rule": "machine-path",
+      "line_blob": "e2330e2b86e5e2087080efc87357b7e363598fdd",
+      "reason": "Upstream Admin API example for account users, not a host path."
+    },
+    {
+      "rule": "machine-path",
+      "line_blob": "4703625b7d4de4871a7f5472a94f501a7d325286",
+      "reason": "Upstream Admin API example for account users, not a host path."
+    },
+    {
+      "rule": "machine-path",
+      "line_blob": "9c75d51bd1068c73277067f82eb334dd9576a10d",
+      "reason": "Upstream Admin API example for account users, not a host path."
+    },
+    {
+      "rule": "development-process",
+      "line_blob": "1c86877b17c288a57b8e501f4e5568fd974e463b",
+      "reason": "Upstream queue message description, not a development role."
+    },
+    {
+      "rule": "development-process",
+      "line_blob": "4e576939f66ba1b969cab85ba5a55ecbc7b9ab41",
+      "reason": "Upstream test variable for a file service, not a development role."
+    },
+    {
+      "rule": "machine-path",
+      "line_blob": "d1ef7853a6cb4edd148f32aadbed27fe218b6803",
+      "reason": "Upstream Admin API route for account users, not a host path."
+    },
+    {
+      "rule": "machine-path",
+      "line_blob": "ab34b1df6e74bd1445057eac8bc4bd90eeaf764f",
+      "reason": "Upstream Admin API route for account users, not a host path."
+    },
+    {
+      "rule": "machine-path",
+      "line_blob": "4c69b6f516f1e30431c92defbc023fb15e07e03a",
+      "reason": "Upstream Admin API route for account users, not a host path."
+    },
+    {
+      "rule": "machine-path",
+      "line_blob": "7004ddca72763de1af09f61ee2fe82d2d7d17c57",
+      "reason": "Upstream Admin API route for account users, not a host path."
+    },
+    {
+      "rule": "machine-path",
+      "line_blob": "f1ed6b9c574aa25db9b61cde0a7afa6943b6db1a",
+      "reason": "Upstream Admin API route for account users, not a host path."
+    },
+    {
+      "rule": "machine-path",
+      "line_blob": "6c8122782324437372505be1a610b9ff94bbb2de",
+      "reason": "Upstream Admin API route for account users, not a host path."
+    },
+    {
       "rule": "private-tracker",
       "line_blob": "60dea49f7c38404940242e452e76bd0231070e3c",
       "reason": "Upstream change reference retained in a locally changed extension file."
@@ -210,7 +280,7 @@
     },
     {
       "rule": "document-code-path",
-      "line_blob": "93f889dc62ea6f8533325175b8f5e2ca56e7e190",
+      "line_blob": "7bbf5347e246b58bca523e1b2e2f433a57f3c1c7",
       "reason": "Upstream gitleaks configuration path and generated package patterns, not repository files."
     },
     {
@@ -549,6 +619,21 @@
       "reason": "Sync table explicitly records deliberately deleted upstream paths."
     },
     {
+      "rule": "document-code-path",
+      "line_blob": "72eeebc610078c94ec88db10e97fc7ec876314e3",
+      "reason": "Sync table explicitly records deliberately deleted upstream paths."
+    },
+    {
+      "rule": "document-code-path",
+      "line_blob": "8b953112faefeaede62fdc820cc7e8d702f8cf09",
+      "reason": "Sync table explicitly records deliberately deleted upstream paths."
+    },
+    {
+      "rule": "document-code-path",
+      "line_blob": "ba32145c18a2c9c47b83ee6fe6e3147df665a3cb",
+      "reason": "Sync table explicitly records deliberately deleted upstream paths."
+    },
+    {
       "rule": "development-process",
       "line_blob": "eace525d273898034a8a66c0218f587ee60120ff",
       "reason": "Exact upstream test line that names a ContentWriteCoordinator variable; not a development role."
@@ -680,13 +765,21 @@
     }
   ],
   "github_scripts": {
+    ".github/scripts/codeql_plan.py": {
+      "mode": "100644",
+      "blob": "c1902e6bac227164d4db9fd38676a602a6db29e1"
+    },
+    ".github/scripts/cache_maintenance.py": {
+      "mode": "100644",
+      "blob": "320dd6274495acbcb7a0e967532a72ce36c821b6"
+    },
     ".github/scripts/database_integration.py": {
       "mode": "100644",
-      "blob": "0136607c0ffdaf801016bc7d1d8caef6fc666a3c"
+      "blob": "e6b7fc7ba432d4bbda394093271749d0f30e84d7"
     },
     ".github/scripts/build-plugin-downloads.sh": {
       "mode": "100755",
-      "blob": "83a3c1d420f4bed26915708b1215d37a4c1aa7ab"
+      "blob": "584b44e18afddb6ddc8f1315be2c12a98574ea12"
     },
     ".github/scripts/check-marketplace-archive.mjs": {
       "mode": "100644",
@@ -782,7 +875,7 @@
       "reason": "Current or parent directory notation."
     },
     {
-      "pattern": "\\.gitleaks(?:ignore|baseline)",
+      "pattern": "\\.(?:gitleaks|betterleaks)(?:ignore|baseline)",
       "reason": "Forbidden policy filename used to explain a check."
     },
     {
@@ -1247,12 +1340,12 @@
       ]
     },
     {
-      "name": "SCAN_ENGINE",
+      "name": "BETTERLEAKS_BIN",
       "section": "`scripts/scan.sh`:\n",
       "sources": [
         {
           "path": "scripts/scan.sh",
-          "pattern": "\\$\\{SCAN_ENGINE:-([^}]+)\\}"
+          "pattern": "\\$\\{BETTERLEAKS_BIN:-([^}]+)\\}"
         }
       ]
     },
@@ -1265,27 +1358,6 @@
           "pattern": "\\$\\{SCAN_NAME_PREFIX:-([^}]+)\\}"
         }
       ]
-    },
-    {
-      "name": "SCAN_IMAGE_METHOD",
-      "section": "`scripts/scan.sh`:\n",
-      "sources": [
-        {
-          "path": "scripts/scan.sh",
-          "pattern": "\\$\\{SCAN_IMAGE_METHOD:-([^}]+)\\}"
-        }
-      ]
-    },
-    {
-      "name": "GITLEAKS_IMAGE",
-      "section": "`scripts/scan.sh`:\n",
-      "sources": [
-        {
-          "path": "scripts/scan.sh",
-          "pattern": "^GITLEAKS_IMAGE="
-        }
-      ],
-      "document": "The pinned reference of step 13"
     },
     {
       "name": "SCAN_REF",
@@ -1475,25 +1547,9 @@
         "pattern": "--hash=(sha256:[0-9a-f]{64})"
       },
       {
-        "id": "scanner-image",
-        "path": "scripts/scan.sh",
-        "pattern": "^GITLEAKS_IMAGE=\\$\\{GITLEAKS_IMAGE:-([^}]+)\\}$"
-      },
-      {
         "id": "scanner-version",
         "path": "scripts/scan.sh",
-        "pattern": "^GITLEAKS_IMAGE=\\$\\{GITLEAKS_IMAGE:-[^@\\n]+:(v[0-9.]+)@"
-      },
-      {
-        "id": "scanner-version-bare",
-        "path": "scripts/scan.sh",
-        "pattern": "^GITLEAKS_IMAGE=\\$\\{GITLEAKS_IMAGE:-[^@\\n]+:(v[0-9.]+)@",
-        "transform": "strip-v"
-      },
-      {
-        "id": "scanner-digest",
-        "path": "scripts/scan.sh",
-        "pattern": "^GITLEAKS_IMAGE=\\$\\{GITLEAKS_IMAGE:-[^@\\n]+@(sha256:[0-9a-f]{64})\\}$"
+        "pattern": "^BETTERLEAKS_VERSION=([0-9.]+)$"
       }
     ],
     "allowed": [
@@ -1604,45 +1660,6 @@
         ],
         "reason": "One illustrative format example, not a current release claim.",
         "line_blob": "1d9279c5f18d1cb6d500fc36bfb817f452004aa1"
-      },
-      {
-        "path": ".gitleaks.toml",
-        "pattern": "(?:# .*gitleaks v.*|title = \"openviking secret scan.*)",
-        "values": [
-          "scanner-version",
-          "scanner-version-bare"
-        ],
-        "reason": "Exact ruleset provenance, not the runtime scanner source.",
-        "line_blob": "be7cccfab207351460fcac8bf800842c719d7f13"
-      },
-      {
-        "path": ".gitleaks.toml",
-        "pattern": "(?:# .*gitleaks v.*|title = \"openviking secret scan.*)",
-        "values": [
-          "scanner-version",
-          "scanner-version-bare"
-        ],
-        "reason": "Exact ruleset provenance, not the runtime scanner source.",
-        "line_blob": "f2d91da4f97dcce0cabe8effc12e2e220a9f765e"
-      },
-      {
-        "path": ".gitleaks.toml",
-        "pattern": "(?:# .*gitleaks v.*|title = \"openviking secret scan.*)",
-        "values": [
-          "scanner-version",
-          "scanner-version-bare"
-        ],
-        "reason": "Exact ruleset provenance, not the runtime scanner source.",
-        "line_blob": "e667d2a0531f9d953c5181c8bf3bcac3f122defb"
-      },
-      {
-        "path": "scripts/scan.sh",
-        "pattern": "GITLEAKS_VERSION=v[0-9.]+",
-        "values": [
-          "scanner-version",
-          "scanner-version-bare"
-        ],
-        "reason": "Binary version must equal the scanner image version."
       },
       {
         "path": "EXPLAINER.md",

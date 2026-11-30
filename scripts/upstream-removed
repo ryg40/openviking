@@ -16,3 +16,6 @@ Caddyfile
 .github/actionlint.yaml
 .github/actions/
 .github/scripts/dsh-desktop-smoke.mjs
+.github/images/
+tests/misc/test_linux_runner.py
+tests/misc/test_macos_wheel_cache.py

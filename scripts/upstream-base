@@ -17,7 +17,7 @@
 #       path). The scan uses these lines only when the base commit is not in
 #       the repository (a shallow clone). No rule of .local/host-values.deny
 #       goes into this file.
-tag	v0.5.5	4f4b09c8b81cc52cc0361ec7d9f189ce0ccda35b
+tag	v0.5.6	831ad81f5838d3502812a48bbec2e1d2930ed13c
 # Upstream demo evidence of the Pi context-management example: a zip of
 # 74 text files (JSON, logs, Markdown, scripts); tree mode reads it: no finding.
 archive	7110648c99e89cf8e35d9ae5a5f50cdc887b23f9	examples/pi-experimental-context-management/demo-evidence/pi-ctxwin-demo.zip
@@ -38,6 +38,11 @@ archive	d2f2257a12087c8d9dbabba6004fd1e9c134b3a4	docs/images/quickstart/lighthou
 archive	2b0c404de514367d8c0ba808ffca6be4fce57935	docs/images/quickstart/llm-wiki-v1.zip
 # Upstream live-context demo contains a read-only MCP example and fictional state.
 archive	e595b0afcdad4af88de45a7096df0acd67b79872	docs/images/quickstart/live-context-demo-v1.zip
+# Upstream PostgreSQL schemas
+archive	b0763660ab9ab163714d8f1aeb02ba90c135629d	openviking/server/account_stores/sql/postgres/init.sql
+archive	c5042210c79efe6203d04cac5838ca156b392b39	openviking/service/sql/001_watch_tasks_postgres.sql
+archive	7cf35b62a1de6bc39b6528dcc03851e7e826856a	openviking/service/sql/task_store_postgres_init.sql
+hit	07956b779b0204b8bb3d6912dc80a628bdbdc11d	tests/server/test_store_assembly.py
 hit	0d5723215bea5c337aa2343906a52ae58e3f11f6	tests/misc/test_network_guard.py
 hit	0e0e0723ffb6386b035c6766630f55eb7c46c35d	docs/en/guides/11-grafana-prometheus.md
 hit	17b1b8ee3e02bf271a2c9def24d3d4ce608304be	tests/misc/test_network_guard.py

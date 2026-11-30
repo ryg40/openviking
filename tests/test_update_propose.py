@@ -143,8 +143,8 @@ class CandidateTests(unittest.TestCase):
             ),
             (
                 "scanner",
-                "gitleaks",
-                "example/scanner:v99.2.3@sha256:" + "b" * 64,
+                "betterleaks",
+                "v99.2.3",
                 "v99.2.3",
                 "topic/pin-scanner",
             ),
@@ -170,7 +170,7 @@ class CandidateTests(unittest.TestCase):
         for source in [
             record("base-digest", "other", "sha256:" + "a" * 64),
             record("base-digest", "python", "sha256:wrong"),
-            record("scanner", "gitleaks", "example/scanner:latest@sha256:" + "a" * 64),
+            record("scanner", "betterleaks", "latest"),
             record("uv", "uv", "99.2.3-rc1"),
             record("unknown", "uv", "99.2.3"),
         ]:

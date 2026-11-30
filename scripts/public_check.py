@@ -575,12 +575,9 @@ class Check:
                     valid = cell == ("`" + value + "`" if value else "Empty")
                 if not valid:
                     self.finding("EXPLAINER.md", number, "freshness-default")
-        scan = re.search(
-            r"^GITLEAKS_IMAGE=\$\{GITLEAKS_IMAGE:-([^}]+)\}", self.text("scripts/scan.sh"), re.M
-        )
-        if not scan:
+        if not re.search(r"^BETTERLEAKS_VERSION=[0-9.]+", self.text("scripts/scan.sh"), re.M):
             raise ToolError("scanner default is not recognized")
-        self.scanner_commands(scan[1])
+        self.scanner_commands()
         stages = {
             "RUST_IMAGE": "rust-toolchain",
             "NODE_IMAGE": "web-studio-builder",
@@ -654,9 +651,9 @@ class Check:
         if wanted != actual:
             self.finding("EXPLAINER.md", 1, "freshness-steps")
 
-    def scanner_commands(self, expected):
-        # Accept only this read-only sed grammar. Never execute document commands.
-        grammar = r'''docker pull "\$\(sed -n 's/([^/\n]+)/([^/\n]*)/p' scripts/scan\.sh\)"'''
+    def scanner_commands(self):
+        # The documents check the installed scanner; they never name its version.
+        # Never execute document commands.
         for path in ("README.md", "EXPLAINER.md"):
             document = self.text(path)
             if path == "README.md":
@@ -667,23 +664,8 @@ class Check:
             block = (
                 re.search(r"```sh\n(.*?)\n```", section[-1], re.S) if len(section) == 2 else None
             )
-            pulls = re.findall(r"^docker pull .+$", block[1], re.M) if block else []
-            valid = len(pulls) == 1
-            if valid:
-                command = re.fullmatch(grammar, pulls[0])
-                valid = command is not None
-            if valid:
-                # Convert the limited POSIX basic-regex form to Python syntax.
-                # The anchored assignment and one capture are the supported grammar.
-                search = r"^GITLEAKS_IMAGE=${GITLEAKS_IMAGE:-\(.*\)}$"
-                valid = command[1] == search and command[2] == r"\1"
-            if valid:
-                extracted = re.findall(
-                    r"^GITLEAKS_IMAGE=\$\{GITLEAKS_IMAGE:-(.*)\}$",
-                    self.text("scripts/scan.sh"),
-                    re.M,
-                )
-                valid = extracted == [expected]
+            checks = re.findall(r"^betterleaks version\b.*$", block[1], re.M) if block else []
+            valid = checks == ["betterleaks version"]
             if not valid:
                 self.finding(path, 1, "freshness-scanner")
 
@@ -704,9 +686,6 @@ class Check:
                     values[item["id"]].add(value.removeprefix("sha256:"))
                 line = self.text(item["path"]).count("\n", 0, match.start(1)) + 1
                 source_lines.setdefault((item["path"], line), set()).add(item["id"])
-        binary = re.findall(r"^GITLEAKS_VERSION=(\S+)$", self.text("scripts/scan.sh"), re.M)
-        if len(binary) != 1 or set(binary) != values.get("scanner-version"):
-            self.finding("scripts/scan.sh", 1, "pin-consistency")
         for path in sorted(self.scope):
             # Derived identity metadata is checked against the generator in baseline().
             if path == MAP_PATH:

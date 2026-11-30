@@ -22,7 +22,7 @@ Warning: qualification executes fetched source and build definitions. Use a disp
 | --- | --- | --- |
 | `upstream-tag` | The `tag` line of `scripts/upstream-base` | Stable upstream Git tags |
 | `base-digest` | Image names, digests, and frontend in `Dockerfile` | Current index digest of the same image tag |
-| `scanner` | `GITLEAKS_IMAGE` in `scripts/scan.sh` | Stable scanner Git tags and the registry digest |
+| `scanner` | `BETTERLEAKS_VERSION` in `scripts/scan.sh` | Stable scanner Git tags |
 | `uv` | The hashed uv requirement in `Dockerfile` | PyPI version and Linux wheel hashes |
 
 Python and npm dependency locks move only with an upstream tag.
@@ -92,7 +92,9 @@ A failed check prevents bundle export.
 The image keys are `rust`, `node`, `python`, and `frontend`.
 A digest update checks that the requested digest belongs to the current pinned image tag.
 The command updates matching bake defaults when they exist.
-A scanner update resolves its digest and runs the scanner suite.
+A scanner update changes the version in `scripts/scan.sh` and runs the scanner suite.
+The suite needs the binary of the new version on `PATH`. The workflow installs the old version, so a scanner candidate fails there until a person qualifies it with the new binary.
+The archive checksums in the workflows do not change automatically; `manual_steps` names them.
 It does not import the new default scanner rules into `.gitleaks.toml`.
 Its JSON sets `attention` to true and lists the required review in `manual_steps`.
 Follow [the scanner update instructions](secret-handling.md) before accepting that candidate.

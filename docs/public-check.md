@@ -68,8 +68,8 @@ The Python helper is `scripts/public_check.py`.
 | `document-link`, `document-anchor`, `document-reference` | Relative Markdown links, reference definitions, HTML links and images, and Markdown heading or HTML anchors. A heading anchor of a docs site page (below `docs/`, except the `srcExclude` directories of `docs/.vitepress/config.ts`) follows VitePress 1.6.4: its slug function, a trailing `{#id}` heading id, and `-1`, `-2` for a repeated heading. A heading anchor of another file follows GitHub. |
 | `document-code-path` | Standalone path spans in the install section of `README.md`, in `EXPLAINER.md` and in root-level Markdown documents under `docs/`. |
 | `freshness-default`, `freshness-source` | Variable table cells against source expressions in Compose, the environment template, the bake file, the Dockerfile, scripts and tests. |
-| `freshness-scanner`, `freshness-image` | Scanner lookup commands against the source assignment; the three stage image cells against Dockerfile defaults. |
-| `pin-copy`, `pin-source`, `pin-consistency` | Current source values stay in their sources or approved lines; required copies must agree. |
+| `freshness-scanner`, `freshness-image` | The scanner version commands of the documents; the three stage image cells against Dockerfile defaults. |
+| `pin-copy`, `pin-source` | Current source values stay in their sources or approved lines. |
 | `freshness-steps` | Ordered quick start commands against the numbered steps in `EXPLAINER.md`. |
 | `tree-private-state` | No tracked root environment file, local host directory or runtime data directory. |
 | `tree-github-path`, `tree-upstream-helper` | Only pinned upstream helpers and the exact workflow allow list below the GitHub directory. |
@@ -86,13 +86,15 @@ The `github_scripts` map lists each retained upstream helper's path, Git mode an
 An empty map is an error.
 Each listed helper must be tracked with its exact mode and blob hash.
 No other GitHub path is accepted.
-The current tree retains twelve helpers used by upstream packaging, plugin and database contract tests.
+The current tree retains fourteen helpers used by upstream packaging, plugin, database and CI helper tests.
 The channel generator is deleted because its only caller is a deleted upstream release workflow.
 The host-compatibility helper and its JSON configuration are deleted because no retained executable file calls them.
 The download builder and archive checker stay because the shared plugin tests call both helpers.
 The plugin-version checker is deleted because no retained executable file calls it.
 The CI planner and native bundle helper stay because retained packaging tests call them.
 The database integration helper stays because retained tests check its coverage verifier.
+The CodeQL planner and cache maintenance helper stay for their standalone unit tests.
+The upstream CI images and tests that only read deleted workflows are removed.
 The upstream CI guide, actionlint configuration, composite actions and desktop smoke helper are deleted with their workflows.
 
 The deletion list has one repository-relative path per line.
@@ -125,28 +127,27 @@ Computed defaults have source-expression checks and exact document descriptions.
 A changed expression that the parser cannot recognize fails closed.
 The quick start comparison requires the documented tag-line lookup. A literal upstream tag is not accepted.
 It also accepts the optional source-label assignment on the build command.
-The scanner check validates the read-only `sed` expression in README and EXPLAINER against the scanner assignment.
-It does not execute document commands. A changed expression or incompatible source format fails.
+The scanner check requires the command `betterleaks version` in README and EXPLAINER, and a version assignment in `scripts/scan.sh`.
+It does not execute document commands. A changed command or incompatible source format fails.
 The build argument table uses source pointers; only the three stage cells state the base image names.
 Only the separate key-generation command is excluded from the comparison.
-The scanner-download command must occur in both command lists at the same position.
+The scanner-version command must occur in both command lists at the same position.
 
 ## Single-source pins
 
 The `pins` object in `scripts/public-rules.json` defines source extractors and permitted lines with reasons.
 The check reads each current value at run time; it does not match arbitrary dependency versions.
-It checks the upstream tag, version and commit, image names and digests, scanner reference and version, and uv version and hashes.
+It checks the upstream tag, version and commit, image names and digests, scanner version, and uv version and hashes.
 Digest checks also find the hexadecimal value without its algorithm prefix.
 
-Allowed copies are limited to source annotations, matching bake defaults, three format examples, three stage cells and scanner provenance.
-Format examples and provenance use exact line hashes as well as line patterns.
+Allowed copies are limited to source annotations, matching bake defaults, three format examples and three stage cells.
+Format examples use exact line hashes as well as line patterns.
 Changing such a line requires a fresh review; adding another value to it does not inherit permission.
 Stage cells permit image names only, never digests.
-The scanner binary-version declaration must equal the version in its image reference.
 The generated upstream map is derived data, checked separately against the generator.
 No test file receives a whole-file exception.
 
-After a tag, digest or scanner pin change, change nothing in the documents.
+After a tag, digest or scanner version change, change nothing in the documents.
 Run `sh scripts/public-check.sh` and `sh tests/test_public_check.sh`.
 Regenerate the upstream map when the upstream base changes, as described below.
 If a base image name changes, update its one stage cell; the build argument table remains a source pointer.

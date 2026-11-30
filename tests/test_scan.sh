@@ -1,7 +1,7 @@
 #!/bin/sh
 # Offline test for scripts/scan.sh, scripts/git-hooks and scripts/install-hooks.sh.
-# All repositories are temporary. The scanner image must be present
-# (docker pull, see docs/secret-handling.md); no network is used.
+# All repositories are temporary. The Betterleaks binary must be on PATH or in
+# BETTERLEAKS_BIN (see docs/secret-handling.md); no network is used.
 #
 # Usage: sh tests/test_scan.sh
 #
@@ -54,6 +54,7 @@ host_ip=$(printf '%s.%s.%s' 192 168 7.42)
 host_path=$(printf '/var/lib/%s' example-state)
 host_name=$(printf '%s-%s' example home)
 allow=$(printf 'gitleaks:%s' allow)
+bl_allow=$(printf 'betterleaks:%s' allow)
 ip10=$(printf '%s.%s' 10 20.30.40)
 
 # A copy of the scan, so that the untracked .local/host-values.deny of this
@@ -112,16 +113,52 @@ expect_out "the Bearer finding names the rule" "fixture.mjs:1  rule curl-auth-he
 expect_no_out "the output does not contain the Bearer token" "$bearer"
 
 echo "# exact upstream privacy and MCP fixture lines"
-python3 - "$repo_root" "$work" <<'PY'
+rm -f "$work/exact-fixtures.txt"
+expect_status "exact upstream fixture lines built and historical hashes match" 0 python3 - "$repo_root" "$work" <<'PY'
+import hashlib
 import pathlib
 import re
 import sys
+
 source, work = map(pathlib.Path, sys.argv[1:])
 block = (source / ".gitleaks.toml").read_text().split(
     'description = "Exact upstream privacy and MCP synthetic fixture lines"', 1
 )[1].split("[[allowlists]]", 1)[0]
+entry_re = re.compile(
+    r"# ([^;]+):([0-9]+); (historical )?line hash ([0-9a-f]{20}) ([0-9a-f]{20})\n\s*'''([^\n]+)'''"
+)
+entries = entry_re.findall(block)
+if not entries:
+    raise SystemExit("no exact upstream privacy and MCP fixture lines found")
 lines = []
-for path, number in re.findall(r"# ([^;]+):([0-9]+); line hash", block):
+for path, number, historical, first, last, pattern in entries:
+    if historical:
+        if not (pattern.startswith("(?m)^") and pattern.endswith("$")):
+            raise SystemExit(
+                f"historical fixture rule is not line-anchored: {path}:{number}"
+            )
+        body = pattern[len("(?m)^"):-1]
+        rebuilt = (
+            re.sub(
+                r"\\(.)|\[(.)\]",
+                lambda match: match.group(1)
+                if match.group(1) is not None
+                else match.group(2),
+                body,
+            )
+            + "\n"
+        )
+        data = rebuilt.encode()
+        digest = hashlib.sha1(
+            b"blob " + str(len(data)).encode() + b"\0" + data
+        ).hexdigest()
+        expected = first + last
+        if digest != expected:
+            raise SystemExit(
+                f"historical fixture hash mismatch for {path}:{number}: {digest} != {expected}"
+            )
+        lines.append(rebuilt)
+        continue
     all_lines = (source / path).read_text().splitlines(keepends=True)
     # The curl rule starts on the preceding line and spans two source lines.
     multiline = (path, number) in {
@@ -132,11 +169,12 @@ for path, number in re.findall(r"# ([^;]+):([0-9]+); line hash", block):
     lines.append("".join(all_lines[int(number) - (2 if multiline else 1):int(number)]))
 (work / "exact-fixtures.txt").write_text("".join(lines))
 PY
-new_repo "$work/exact-fixtures"
-cp "$work/exact-fixtures.txt" "$work/exact-fixtures/fixture.txt"
-g -C "$work/exact-fixtures" add fixture.txt
-expect_status "exact upstream fixture lines: accepted" 0 in_repo "$work/exact-fixtures" sh "$scan" tree
-python3 - "$work/exact-fixtures/fixture.txt" <<'PY'
+if [ -f "$work/exact-fixtures.txt" ]; then
+    new_repo "$work/exact-fixtures"
+    cp "$work/exact-fixtures.txt" "$work/exact-fixtures/fixture.txt"
+    g -C "$work/exact-fixtures" add fixture.txt
+    expect_status "exact upstream fixture lines: accepted" 0 in_repo "$work/exact-fixtures" sh "$scan" tree
+    python3 - "$work/exact-fixtures/fixture.txt" <<'PY'
 import pathlib
 import sys
 p = pathlib.Path(sys.argv[1])
@@ -148,11 +186,12 @@ s = s.replace("your-root-api-key", "your-root-api-keZ")
 s = s.replace("ov-bob-" + "secret-9012", "ov-bob-" + "secret-9013")
 p.write_text(s)
 PY
-g -C "$work/exact-fixtures" add fixture.txt
-expect_status "changed upstream fixture lines: findings" 1 in_repo "$work/exact-fixtures" sh "$scan" tree
-for rule in aws-access-token curl-auth-user generic-api-key curl-auth-header; do
-    expect_out "changed fixture retains $rule coverage" "rule $rule"
-done
+    g -C "$work/exact-fixtures" add fixture.txt
+    expect_status "changed upstream fixture lines: findings" 1 in_repo "$work/exact-fixtures" sh "$scan" tree
+    for rule in aws-access-token curl-auth-user generic-api-key curl-auth-header; do
+        expect_out "changed fixture retains $rule coverage" "rule $rule"
+    done
+fi
 
 echo "# authentication placeholder allowlist"
 new_repo "$work/root-placeholder"
@@ -349,7 +388,54 @@ expect_status "staged .gitleaksignore, staged: finding" 1 in_repo "$work/ign" sh
 expect_out ".gitleaksignore, staged: policy finding" "FAIL  policy  .gitleaksignore  rule policy-ignore-file"
 g -C "$work/ign" commit -q -m baseline
 expect_status ".gitleaksbaseline in a commit, all: finding" 1 in_repo "$work/ign" sh "$scan" all
-expect_out ".gitleaksbaseline, all: policy finding with the commit" "sub/.gitleaksbaseline  rule policy-ignore-file (gitleaks ignore or baseline file)  commit"
+expect_out ".gitleaksbaseline, all: policy finding with the commit" "sub/.gitleaksbaseline  rule policy-ignore-file (gitleaks or Betterleaks ignore or baseline file)  commit"
+
+new_repo "$work/blallow"
+printf 'x = "%s" # %s\napi_base: http://%s:8080 # %s\n' "$token" "$bl_allow" "$host_ip" "$bl_allow" >"$work/blallow/a.txt"
+g -C "$work/blallow" add a.txt
+for m in tree staged; do
+    expect_status "betterleaks:allow, $m: finding" 1 in_repo "$work/blallow" sh "$scan" --level fail $m
+    expect_out "betterleaks:allow, $m: does not hide a secret" "a.txt:1  rule github-pat"
+    expect_out "betterleaks:allow, $m: does not hide a host value" "a.txt:2  rule host-value-private-192"
+done
+g -C "$work/blallow" commit -q -m allow
+bl_commit=$(g -C "$work/blallow" rev-parse HEAD)
+# An untracked ignore file, then tracked files of the Betterleaks names.
+printf 'a.txt:github-pat:1\n%s:a.txt:github-pat:1\n' "$bl_commit" >"$work/blallow/.betterleaksignore"
+expect_status "untracked .betterleaksignore, history: finding" 1 in_repo "$work/blallow" sh "$scan" history
+expect_out "untracked .betterleaksignore does not hide a secret" "a.txt:1  rule github-pat  commit $(printf '%.12s' "$bl_commit")"
+mkdir -p "$work/blallow/sub"
+printf '{}\n' >"$work/blallow/sub/.BetterLeaksBaseline"
+g -C "$work/blallow" add .betterleaksignore sub
+expect_status ".betterleaksignore, staged: finding" 1 in_repo "$work/blallow" sh "$scan" staged
+expect_out ".betterleaksignore, staged: policy finding" "FAIL  policy  .betterleaksignore  rule policy-ignore-file"
+expect_out ".betterleaksbaseline, staged: policy finding" "FAIL  policy  sub/.BetterLeaksBaseline  rule policy-ignore-file"
+g -C "$work/blallow" commit -q -m ignore
+for m in tree history; do
+    expect_status ".betterleaksignore, $m: finding" 1 in_repo "$work/blallow" sh "$scan" $m
+    expect_out ".betterleaksignore, $m: the secret is still found" "a.txt:1  rule github-pat"
+    expect_out ".betterleaksignore, $m: policy finding" "FAIL  policy  .betterleaksignore  rule policy-ignore-file"
+done
+
+echo "# encoded token"
+new_repo "$work/enc"
+printf 'x = "%s"\n' "$(printf 'token = "%s"' "$token" | base64 | tr -d '\n')" >"$work/enc/e.txt"
+g -C "$work/enc" add e.txt
+for m in tree staged; do
+    expect_status "encoded token, $m: finding" 1 in_repo "$work/enc" sh "$scan" $m
+    expect_out "encoded token, $m: the rule" "e.txt:1  rule github-pat"
+done
+g -C "$work/enc" commit -q -m encoded
+expect_status "encoded token, history: finding" 1 in_repo "$work/enc" sh "$scan" history
+expect_out "encoded token, history: the rule" "e.txt:1  rule github-pat"
+
+echo "# the scanner binary"
+printf '#!/bin/sh\necho 1.8.0\n' >"$work/old-betterleaks"
+chmod +x "$work/old-betterleaks"
+expect_status "absent binary: exit 2" 2 in_repo "$work/enc" env BETTERLEAKS_BIN="$work/absent" sh "$scan" tree
+expect_out "absent binary: the message" "no Betterleaks binary $work/absent"
+expect_status "other version: exit 2" 2 in_repo "$work/enc" env BETTERLEAKS_BIN="$work/old-betterleaks" sh "$scan" tree
+expect_out "other version: the message" "Betterleaks binary is 1.8.0, need"
 
 echo "# archives, dumps, bundles, messages, names, symlinks"
 new_repo "$work/arc"

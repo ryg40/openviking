@@ -209,7 +209,25 @@ def development_build_result(expression, event, ref):
     return result
 
 
-SCANNER_PULL = 'docker pull "$(sed -n \'s/^GITLEAKS_IMAGE=${GITLEAKS_IMAGE:-\\(.*\\)}$/\\1/p\' scripts/scan.sh)"'
+# The install step of the scanner. The version comes from scripts/scan.sh.
+SCANNER_INSTALL = '''set -eu
+version=$(sed -n 's/^BETTERLEAKS_VERSION=//p' scripts/scan.sh)
+case "$(uname -s)/$(uname -m)" in
+  Linux/x86_64) platform=linux_x64; sum=f8b185a39ffcece2a1ca82bf3a4e7435cd81963ffd16b7a9128daf75f35f6de7; verify="sha256sum -c" ;;
+  Darwin/arm64) platform=darwin_arm64; sum=83dd7eaab13d44a1e8e347a17064cdef153a1478db473276d41b38d55613d3f2; verify="shasum -a 256 -c" ;;
+  *) echo "no pinned Betterleaks archive for $(uname -s)/$(uname -m)" >&2; exit 1 ;;
+esac
+archive="betterleaks_${version}_$platform.tar.gz"
+dir="$RUNNER_TEMP/betterleaks"
+mkdir -p "$dir/bin"
+cd "$dir"
+curl -fsSLO "https://github.com/betterleaks/betterleaks/releases/download/v$version/$archive"
+echo "$sum  $archive" | $verify
+tar -xzf "$archive" -C bin betterleaks
+bin/betterleaks version
+echo "$dir/bin" >> "$GITHUB_PATH"
+'''
+SCANNER_LINES = SCANNER_INSTALL.splitlines()
 UPSTREAM_FETCH = 'sh scripts/fetch-upstream.sh "$(awk -F \'\\t\' \'$1 == "tag" { print $2 }\' scripts/upstream-base)"'
 BASE_LOOKUP = 'base=$(awk -F= \'/^ARG PYTHON_IMAGE=/ { image=$2 } /^ARG PYTHON_DIGEST=/ { digest=$2 } END { print image "@" digest }\' Dockerfile)'
 SHELL_TESTS = ["test_setup_remotes.sh", "test_promotion.sh", "test_build_version.sh", "test_public_check.sh", "test_workflows.sh"]
@@ -242,11 +260,11 @@ def commands(script):
     require(isinstance(script, str) and script.endswith("\n"), "run must be a literal block")
     require(subprocess.run(["sh", "-n"], input=script, text=True, capture_output=True).returncode == 0,
             "invalid POSIX shell syntax")
+    if script == SCANNER_INSTALL:
+        path_exists("scripts/scan.sh")
+        return
     for line in script.splitlines():
         require(line and line == line.strip(), "unsupported blank or indented shell line")
-        if line == SCANNER_PULL:
-            path_exists("scripts/scan.sh")
-            continue
         if line == UPSTREAM_FETCH:
             path_exists("scripts/fetch-upstream.sh")
             path_exists("scripts/upstream-base")
@@ -360,12 +378,12 @@ def validate(path, workflow):
                 'SCAN_REF="$CI_REF" sh scripts/scan.sh tree', 'SCAN_REF="$CI_REF" sh scripts/scan.sh history']
             update_tests = [] if public else ["python3 -m unittest tests.test_upstream_update",
                                               "python3 -m unittest tests.test_update_propose"]
-            require(runs == ['test "$(git rev-parse --is-shallow-repository)" = false', SCANNER_PULL,
+            require(runs == ['test "$(git rev-parse --is-shallow-repository)" = false', *SCANNER_LINES,
                              *scans, "sh scripts/public-check.sh", *["sh tests/" + p for p in SHELL_TESTS], *update_tests],
                     "fast commands or their order changed")
         else:
             expected = [] if public else ["sh scripts/setup-remotes.sh", UPSTREAM_FETCH]
-            expected += [SCANNER_PULL, "sh tests/test_scan.sh", 'set -eu',
+            expected += [*SCANNER_LINES, "sh tests/test_scan.sh", 'set -eu',
                          'image="openviking-ci:${CI_RUN}-${CI_ATTEMPT}"',
                          *BASE_SETUP,
                          "sh scripts/build.sh test", 'GATEWAY_IMAGE="$image" sh scripts/build.sh gateway',
@@ -381,10 +399,11 @@ def validate(path, workflow):
 
     # Pins belong to their existing source files, never the workflow text.
     scan = (root / "scripts/scan.sh").read_text()
-    scanner = re.search(r"^GITLEAKS_IMAGE=\$\{GITLEAKS_IMAGE:-([^}]+)\}$", scan, re.M)[1]
+    scanner = re.search(r"^BETTERLEAKS_VERSION=(.+)$", scan, re.M)[1]
     base = (root / "scripts/upstream-base").read_text()
     upstream = next(line.split("\t")[1] for line in base.splitlines() if line.startswith("tag\t"))
-    serialized = json.dumps(workflow)
+    # The exact install step names an arm64 archive; that is no release mutation.
+    serialized = json.dumps(workflow).replace(json.dumps(SCANNER_INSTALL)[1:-1], "")
     require(scanner not in serialized and upstream not in serialized and "sha256:" not in serialized,
             "workflow copies a source pin")
     require(not re.search(r"secrets\.|(?:git|docker) (?:push|tag)|scripts/promote\.sh|--push|--mirror|--follow-tags|arm64", serialized),
@@ -450,10 +469,12 @@ def validate_update(workflow):
                     job["needs"] == "detect", "qualification gate changed")
             require(job["permissions"] == {"contents": "write", "pull-requests": "write", "issues": "write"}, "qualification permissions widened")
             actions = [(0, "checkout", checkout), (1, "download-artifact", {"name": "update-detection", "path": UPDATE_WORK}),
-                       (2, "setup-node", {"node-version": "24"}), (4, "upload-artifact", {
+                       (2, "setup-node", {"node-version": "24"}), (5, "upload-artifact", {
                            "name": "update-evidence", "path": UPDATE_WORK, "if-no-files-found": "error", "retention-days": 7})]
-            require(len(job["steps"]) == 5, "qualification steps changed")
+            require(len(job["steps"]) == 6, "qualification steps changed")
             step = job["steps"][3]
+            require(set(step) == {"name", "run"} and step["run"] == SCANNER_INSTALL, "scanner install step changed")
+            step = job["steps"][4]
             require(set(step) == {"name", "env", "run"} and
                     step["env"] == {"UPDATE_WORK": UPDATE_WORK,
                                     "UPDATE_AUTO_MERGE": "true",
@@ -479,8 +500,11 @@ def check(name, callback, bad=False):
     try:
         callback()
         passed = not bad
-    except (Invalid, KeyError, TypeError, ValueError):
+    except Invalid:
         passed = bad
+    except (KeyError, TypeError, ValueError):
+        # An error of the control itself, for example a moved step, proves nothing.
+        passed = False
     print(("ok - " if passed else "FAIL - ") + name)
     if not passed:
         failures.append(name)
@@ -567,8 +591,10 @@ for path in (development_path, public_path):
 controls = [
     ("uses without hash", lambda w: w["jobs"]["fast"]["steps"][0].update(uses="actions/checkout@v4")),
     ("absent run file", lambda w: w["jobs"]["fast"]["steps"][1].update(run="sh tests/missing.sh\n")),
-    ("copied scanner pin", lambda w: w["jobs"]["fast"]["steps"][2].update(run="docker pull " + re.search(
-        r"^GITLEAKS_IMAGE=\$\{GITLEAKS_IMAGE:-([^}]+)\}$", (root / "scripts/scan.sh").read_text(), re.M)[1] + "\n")),
+    ("copied scanner pin", lambda w: w["jobs"]["fast"]["steps"][2].update(run=SCANNER_INSTALL.replace(
+        SCANNER_LINES[1], "version=" + re.search(r"^BETTERLEAKS_VERSION=(.+)$", (root / "scripts/scan.sh").read_text(), re.M)[1]))),
+    ("scanner checksum check removed", lambda w: w["jobs"]["fast"]["steps"][2].update(run=SCANNER_INSTALL.replace(
+        'echo "$sum  $archive" | $verify\n', ""))),
     ("absent permissions", lambda w: w.pop("permissions")),
     ("write permissions", lambda w: w.update(permissions={"contents": "write"})),
     ("wider permissions", lambda w: w["permissions"].update(packages="write")),
@@ -620,28 +646,28 @@ for name, text in [
 ]:
     check("control: " + name, lambda t=text: parse(t), bad=True)
 update_path = paths[2]
-update_script = workflows[update_path]["jobs"]["qualify"]["steps"][3]["run"]
+update_script = workflows[update_path]["jobs"]["qualify"]["steps"][4]["run"]
 for name, callback in [
     ("update action without hash", lambda w: w["jobs"]["detect"]["steps"][0].update(uses="https://github.com/actions/checkout@v4")),
     ("update permissions widened", lambda w: w["jobs"]["qualify"]["permissions"].update(packages="write")),
-    ("update provider secret", lambda w: w["jobs"]["qualify"]["steps"][3]["env"].update(PROVIDER_KEY="${{ secrets.PROVIDER_KEY }}")),
+    ("update provider secret", lambda w: w["jobs"]["qualify"]["steps"][4]["env"].update(PROVIDER_KEY="${{ secrets.PROVIDER_KEY }}")),
     ("server-specific update context", lambda w: w["env"].update(UPDATE_SERVER="${{ gitea.server_url }}")),
-    ("server-specific job token", lambda w: w["jobs"]["qualify"]["steps"][3]["env"].update(
+    ("server-specific job token", lambda w: w["jobs"]["qualify"]["steps"][4]["env"].update(
         UPDATE_TOKEN="${{ secrets.UPDATE_TOKEN || secrets.GITEA_TOKEN }}")),
-    ("job token overrides named secret", lambda w: w["jobs"]["qualify"]["steps"][3]["env"].update(
+    ("job token overrides named secret", lambda w: w["jobs"]["qualify"]["steps"][4]["env"].update(
         UPDATE_TOKEN="${{ secrets.GITHUB_TOKEN || secrets.UPDATE_TOKEN }}")),
     ("runner context at workflow scope", lambda w: w["env"].update(UPDATE_WORK=UPDATE_WORK)),
-    ("automatic integration disabled", lambda w: w["jobs"]["qualify"]["steps"][3]["env"].pop("UPDATE_AUTO_MERGE")),
-    ("invalid automatic integration", lambda w: w["jobs"]["qualify"]["steps"][3]["env"].update(UPDATE_AUTO_MERGE="yes")),
+    ("automatic integration disabled", lambda w: w["jobs"]["qualify"]["steps"][4]["env"].pop("UPDATE_AUTO_MERGE")),
+    ("invalid automatic integration", lambda w: w["jobs"]["qualify"]["steps"][4]["env"].update(UPDATE_AUTO_MERGE="yes")),
     ("missing detection work directory", lambda w: w["jobs"]["detect"]["steps"][1].pop("env")),
-    ("missing publication work directory", lambda w: w["jobs"]["qualify"]["steps"][3]["env"].pop("UPDATE_WORK")),
+    ("missing publication work directory", lambda w: w["jobs"]["qualify"]["steps"][4]["env"].pop("UPDATE_WORK")),
     ("artifact work directory mismatch", lambda w: w["jobs"]["qualify"]["steps"][1]["with"].update(
         path=UPDATE_WORK + "-other")),
-    ("update force push", lambda w: w["jobs"]["qualify"]["steps"][3].update(run=update_script + 'git push --force\n')),
-    ("update portable push", lambda w: w["jobs"]["qualify"]["steps"][3].update(run=update_script + 'git push origin HEAD:refs/heads/portable\n')),
-    ("update local-dev push", lambda w: w["jobs"]["qualify"]["steps"][3].update(run=update_script + 'git push origin HEAD:refs/heads/local-dev\n')),
-    ("update absent script", lambda w: w["jobs"]["qualify"]["steps"][3].update(run=update_script.replace('scripts/update-propose.py', 'scripts/missing.py'))),
-    ("update dispatcher arguments", lambda w: w["jobs"]["qualify"]["steps"][3].update(run=update_script.rstrip() + ' --force\n')),
+    ("update force push", lambda w: w["jobs"]["qualify"]["steps"][4].update(run=update_script + 'git push --force\n')),
+    ("update portable push", lambda w: w["jobs"]["qualify"]["steps"][4].update(run=update_script + 'git push origin HEAD:refs/heads/portable\n')),
+    ("update local-dev push", lambda w: w["jobs"]["qualify"]["steps"][4].update(run=update_script + 'git push origin HEAD:refs/heads/local-dev\n')),
+    ("update absent script", lambda w: w["jobs"]["qualify"]["steps"][4].update(run=update_script.replace('scripts/update-propose.py', 'scripts/missing.py'))),
+    ("update dispatcher arguments", lambda w: w["jobs"]["qualify"]["steps"][4].update(run=update_script.rstrip() + ' --force\n')),
     ("update checkout stores token", lambda w: w["jobs"]["qualify"]["steps"][0]["with"].update({"persist-credentials": True})),
     ("update no serialization", lambda w: w.pop("concurrency")),
     ("update cancels cleanup", lambda w: w["concurrency"].update({"cancel-in-progress": True})),

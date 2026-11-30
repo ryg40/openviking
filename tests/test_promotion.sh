@@ -782,7 +782,7 @@ result, calls = promote(reject, "--version", "1.0.0", "--push", "shared")
 check("failed actual push retains local release but hides server output", result.returncode == 1 and "synthetic-credential" not in result.stdout + result.stderr and
       git(reject, "rev-parse", "portable-v1.0.0^{commit}") == git(reject, "rev-parse", "portable") and git(reject_bare, "for-each-ref") == "")
 # Use the real public check and pre-push hook on an orphan fixture. Only the
-# scanner stays stubbed; no scanner image or live remote is needed here.
+# scanner stays stubbed; no scanner binary or live remote is needed here.
 real = fixture("real-public")
 paths = subprocess.check_output(["git", "-C", str(source), "ls-files", "-z"]).split(b"\0")
 for raw in paths:
@@ -798,7 +798,7 @@ for raw in paths:
     elif src.is_file():
         shutil.copy2(src, dest)
 # Retain the scanner's source contracts for the public checker, but exit
-# through the stub before its engine selection can start a container.
+# through the stub before its engine selection can start the scanner.
 scanner = (real / "scripts/scan.sh").read_text()
 contracts = (source / "scripts/scan.sh").read_text()
 (real / "scripts/scan.sh").write_text(contracts.replace("set -eu\n", "set -eu\n" + scanner, 1))
