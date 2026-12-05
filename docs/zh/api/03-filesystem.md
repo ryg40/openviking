@@ -8,9 +8,10 @@ OpenViking 提供类 Unix 的文件系统操作来管理上下文。
 
 `viking://system` 的文件系统和内容 API 对所有内置角色开放读取；ROOT
 可以修改 `viking://system` 下的所有路径。ADMIN 只能修改 `viking://system/memory/memory_templates/custom/` 下的具体资产，
-以及 `viking://system/compile/global/` 中的全局技能。
-`builtin/` 内置模板和 `viking://system/compile/example-skills/` 官方示例由服务自动同步，
-除 ROOT 外，API 不允许写入、追加、删除、移动或覆盖复制，也不能通过操作其父目录绕过限制。
+以及整个 `viking://system/compile/global/` 子树（包括其根目录）。
+服务自动同步内置记忆模板、`viking://system/semantic/templates/builtin/` 中的目录 L0 和 L1 模板，
+以及 `viking://system/compile/example-skills/` 中的官方示例。
+除 ROOT 外，API 不允许写入、追加、删除、移动或覆盖复制这些资产，也不能通过操作其父目录绕过限制。
 自定义模板也可以通过[模板管理 API](08-admin.md)发布。
 
 ## API 参考
@@ -694,7 +695,7 @@ ov mkdir viking://resources/new-project/ --description "接口文档目录"
 
 ### rm()
 
-删除文件或目录。递归删除目录时会返回删除的项目估计数量。
+删除文件或目录。递归删除按 URI 范围清理向量记录，并向存储后端发起一次递归删除请求，无需在 Python 层遍历文件子树。
 
 `rm` 是幂等操作：删除一个合法但不存在的 URI 仍会成功。
 URI 格式非法、scheme 不支持，或使用 `temp`、`queue` 等内部作用域时返回 `INVALID_URI`。
@@ -704,7 +705,7 @@ URI 格式非法、scheme 不支持，或使用 `temp`、`queue` 等内部作用
 | 参数 | 类型 | 必填 | 默认值 | 说明 |
 |------|------|------|--------|------|
 | uri | str | 是 | - | 要删除的 Viking URI |
-| wait | bool | 否 | False | 等待删除后的语义刷新完成 |
+| wait | bool | 否 | False | 确认本次删除任务完成 |
 | timeout | float | 否 | None | 已废弃：仅为兼容旧请求保留，传入值会被忽略；HTTP 超时使用客户端配置 |
 | recursive | bool | 否 | False | 递归删除目录 |
 
@@ -782,9 +783,9 @@ ov rm viking://resources/old.md [--recursive]
 }
 ```
 
-`estimated_deleted_count` 字段（递归删除时）包含删除的项目（文件和目录）估计数量（来自向量索引）。CLI 会在输出中显示此信息。
+`estimated_deleted_count` 表示已提交删除的向量记录数量。一个文件或目录可以对应多条记录，未索引内容不计入数量；该数量不保证向量索引立即可见。CLI 会在输出中显示此数量。
 
-删除 `viking://resources/...` 时，响应可能包含 `memory_cleanup`，表示删除前已清理引用该资源 URI 的用户记忆。
+删除资源后，已有记忆会保留原有内容和 `resource_refs`，HTTP 响应不再包含 `memory_cleanup`。
 
 在大小写不敏感的 `localfs` 上，大小写别名可能影响删除目标。例如真实文件是 `viking://resources/bob-private/private.md`，执行 `ov rm viking://resources/BOB-PRIVATE/private.md` 可能删除同一个文件；大小写敏感系统上，别名目标不存在时该幂等删除仍会成功，但不会删除真实文件。
 

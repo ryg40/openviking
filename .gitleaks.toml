@@ -3205,13 +3205,13 @@ regexes = [
     '''(?m)^    \+ \["AKIA[A]BCDEFGHIJKLMNOP", "ASIA[A]BCDEFGHIJKLMNOP"\],$''',
     # tests/unit/test_privacy_rules.py:77; historical line hash 42c5c946a6558db17c2d 083c3b75b6b4ac2f6c2a
     '''(?m)^        \(f"curl -uuser:\{BODY\} url", f"user:\{BODY\}"\),$''',
-    # tests/server/oauth/test_mcp_www_authenticate.py:73; line hash d4ee8cdf12e28469d7df 77215401ef8fc384a4de
+    # tests/server/oauth/test_mcp_www_authenticate.py:72; line hash d4ee8cdf12e28469d7df 77215401ef8fc384a4de
     '''(?m)^        return api_key == "root-test-[1]234567890abcd"$''',
     # tests/unit/session/test_privacy.py:171; historical line hash eff3339bab55a3dfe74c fa5a6438b6277617f79b
     '''(?m)^    key = "sk-proj-[1]2345678901234567890_api_key"$''',
-    # examples/memory-plugin-shared/capture-utils.test.mjs:249; line hash dcbcb445e9985d6553e6 313a8adec9de4838990e
+    # examples/memory-plugin-shared/capture-utils.test.mjs:269; line hash dcbcb445e9985d6553e6 313a8adec9de4838990e
     '''(?m)^    tool_input: \{ command: "curl -H 'Authorization: sk_[A]BCDEF'", env: \["KEY=sk_[X]YZ"\], timeout: 30 \},$''',
-    # crates/ov_cli/src/commands/admin.rs:595; line hash 441c79946af9775a08af a9c0c8fd0e7d26d2e44e
+    # crates/ov_cli/src/commands/admin.rs:670; line hash 441c79946af9775a08af a9c0c8fd0e7d26d2e44e
     '''(?m)^            \{"user_id": "alice", "role": "admin", "api_key": "[Y]WNtZQ\.YWxpY2U\.abcdefgh"\},$''',
     # examples/memory-plugin-shared/import-history.test.mjs:166; line hash cad8da69ae05eecb6b0e 6b417cab5f5389d90cca
     '''(?m)^    "export OPENVIKING_API_KEY=[o]vk\-abcdef123456",$''',
@@ -3221,16 +3221,18 @@ regexes = [
     '''(?m)^    "AWS [A]KIAABCDEFGHIJKLMNOP",$''',
     # examples/memory-plugin-shared/import-history.test.mjs:176; line hash 9e97a1cb340065426e31 46a484cee418a28ec320
     '''(?m)^    assert\.doesNotMatch\(out, /abcdef123456\|ABCDEFGHIJKLMNOPQRSTUVWX\|ABCDEFGHIJKLMNOPQRSTUVWXYZ0123\|[A]KIAABCDEFGHIJKLMNOP/, text\);$''',
-    # crates/ov_cli/src/commands/admin.rs:614; line hash 0127f4bba37268b84bdc 6606c8924c64bfdf9ae1
+    # crates/ov_cli/src/commands/admin.rs:689; line hash 0127f4bba37268b84bdc 6606c8924c64bfdf9ae1
     '''(?m)^            \{"user_id": "alice", "role": "admin", "api_key": "[Y]WNtZQ\.YWxpY2U\.abcdefgh"\}$''',
-    # crates/ov_cli/src/commands/admin.rs:631; line hash 0127f4bba37268b84bdc 6606c8924c64bfdf9ae1
+    # crates/ov_cli/src/commands/admin.rs:706; line hash 0127f4bba37268b84bdc 6606c8924c64bfdf9ae1
     '''(?m)^            \{"user_id": "alice", "role": "admin", "api_key": "[Y]WNtZQ\.YWxpY2U\.abcdefgh"\}$''',
-    # docs/en/api/08-admin.md:91; line hash 3497e1a927d0e2968a3b 6b1083139d2c46adaebd
+    # docs/en/api/08-admin.md:120; line hash 3497e1a927d0e2968a3b 6b1083139d2c46adaebd
     '''(?m)^  -H "X-API-Key: [y]our-admin-api-key" \\$''',
-    # docs/en/api/08-admin.md:122; line hash bc091c3e8887812951ed 56294b595c308bcb769c
+    # docs/en/api/08-admin.md:151; line hash bc091c3e8887812951ed 56294b595c308bcb769c
     '''(?m)^  -H 'X-API-Key: [y]our-root-api-key'$''',
     # web-studio/src/features/connection/components/studio-api-key-menu.test.tsx:106; line hash c30f6bc04a098a462441 6d23806627912c6937cb
     '''(?m)^  state\.connection\.apiKey = 'ov-bob-secret-[9]012'$''',
+    # tests/server/test_mcp_endpoint.py:2805; line hash 63264bae43b59e0f9859 96ad1464a076f051454f
+    '''(?m)^    await privacy\.upsert\(DEFAULT_CTX, "[c]redential", "plain", \{"[t]oken": "plain-[s]ecret-[1]"\}\)$''',
 ]
 
 [[allowlists]]
@@ -3273,7 +3275,7 @@ condition = "AND"
 paths = ['''(?:^|/)crates/ragfs/src/privacy_extractor\.rs$''']
 regexTarget = "line"
 regexes = [
-    # crates/ragfs/src/privacy_extractor.rs:411; line hash cea80cba1b98e832dc29 eef7f01a751e8f4c0717
+    # crates/ragfs/src/privacy_extractor.rs:537; line hash cea80cba1b98e832dc29 eef7f01a751e8f4c0717
     '''(?m)^            "-----BEGIN PRIVAT[E] KEY-----\\n",$''',
 ]
 
@@ -3291,10 +3293,12 @@ regexes = [
     '''(?m)^        \["-----BEGIN RSA PRIVAT[E] KEY-----\\n", "YWJjZGVmZw==\\n", "-----END EC PRIVAT[E] KEY-----"\],$''',
     # crates/ragfs/src/privacy_extractor_rules.json:87; line hash fd6f1b4050232ce6ee71 32115b73966854294625
     '''(?m)^        \["sk-[a]nt-api03-", "\x61\x42\x33\x64\x45\x35\x67\x48\x37\x6a\x4b\x39\x6d\x4e\x32\x70\x51\x34\x73\x54\x36\x76\x57\x38\x79\x5a\x30\x63\x46\x31\x72\x55"\],$''',
-    # crates/ragfs/src/privacy_extractor_rules.json:89; line hash 247b255e7d7352e6697f e5835e93cbde9b102532
+    # crates/ragfs/src/privacy_extractor_rules.json:89; historical line hash 247b255e7d7352e6697f e5835e93cbde9b102532
     '''(?m)^        \["sk-[a]nt-api01-", "\x61\x42\x33\x64\x45\x35\x67\x48\x37\x6a\x4b\x39\x6d\x4e\x32\x70\x51\x34\x73\x54\x36\x76\x57\x38\x79\x5a\x30\x63\x46\x31\x72\x55"\]$''',
-    # crates/ragfs/src/privacy_extractor_rules.json:92; line hash cee75f0836dbb0be014c 16ec50bdf3337bb61fab
+    # crates/ragfs/src/privacy_extractor_rules.json:89; line hash 1951ef18ff7565a09d57 c0c297ea4c0295dc2fc4
+    '''(?m)^        \["sk-[a]nt-api01-", "\x61\x42\x33\x64\x45\x35\x67\x48\x37\x6a\x4b\x39\x6d\x4e\x32\x70\x51\x34\x73\x54\x36\x76\x57\x38\x79\x5a\x30\x63\x46\x31\x72\x55"\],$''',
+    # crates/ragfs/src/privacy_extractor_rules.json:94; line hash cee75f0836dbb0be014c 16ec50bdf3337bb61fab
     '''(?m)^        \["sk-[a]nt-api03-", "\x61\x42\x33\x64\x45\x35\x67\x48\x37\x6a\x4b\x39\x6d\x4e\x32\x70\x51\x34\x73"\],$''',
-    # crates/ragfs/src/privacy_extractor_rules.json:95; line hash 20dcb202db8eb1f2cf6e 963a719ab7f395072873
+    # crates/ragfs/src/privacy_extractor_rules.json:97; line hash 20dcb202db8eb1f2cf6e 963a719ab7f395072873
     '''(?m)^        \["sk-[a]nt-api99-", "\x61\x42\x33\x64\x45\x35\x67\x48\x37\x6a\x4b\x39\x6d\x4e\x32\x70\x51\x34\x73\x54\x36\x76\x57\x38\x79\x5a\x30\x63\x46\x31\x72\x55"\]$''',
 ]

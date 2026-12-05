@@ -128,12 +128,13 @@ The output line `scan: <n> finding(s) in upstream content accepted (...)` gives 
 
 Five additional upstream fixture lines have exact, anchored line exceptions with their line hashes recorded in `.gitleaks.toml`.
 They cover synthetic AWS credentials, a formatted curl user value, two test keys and a captured tool command.
-Later exact entries cover CLI and history-import fixtures, two admin API documentation placeholders, and a Studio user-switch test key.
+Later exact entries cover CLI and history-import fixtures, two admin API documentation placeholders, a Studio user-switch test key, and one MCP privacy test value.
 The exceptions do not accept changed values or adjacent secret lines.
 `tests/test_public_check.sh` checks the current line hashes and negative controls; the scanner suite checks actual findings.
 Three lines removed in the current upstream release keep their exact rules for history scans.
 The public test checks that they remain absent from the current tree.
 Eight synthetic fixtures in the Rust privacy detector require the exact line and a path that ends with the original path. The tree scan gives the scanner temporary absolute paths, so each path pattern starts at a path boundary.
+One of these fixture lines changed its form in a later upstream release. Its current form has its own exact entry, and its earlier form keeps an entry marked historical for history scans.
 
 The additional authentication placeholder belongs to the documentation placeholder family.
 The earlier family counts remain historical; the current scan output gives the accepted upstream count.

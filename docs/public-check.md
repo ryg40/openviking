@@ -140,7 +140,9 @@ The check reads each current value at run time; it does not match arbitrary depe
 It checks the upstream tag, version and commit, image names and digests, scanner version, and uv version and hashes.
 Digest checks also find the hexadecimal value without its algorithm prefix.
 
-Allowed copies are limited to source annotations, matching bake defaults, three format examples and three stage cells.
+Allowed copies are limited to source annotations, matching bake defaults, three format examples, three stage cells and the minimum-version lines below.
+A minimum-version line is upstream text that names the server version a feature needs. It is not a copy of the release pin.
+Each such line has an exact path, an exact line hash and one permitted pin kind. It stays unchanged when the upstream pin moves.
 Format examples use exact line hashes as well as line patterns.
 Changing such a line requires a fresh review; adding another value to it does not inherit permission.
 Stage cells permit image names only, never digests.

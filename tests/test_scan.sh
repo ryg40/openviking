@@ -163,8 +163,8 @@ for path, number, historical, first, last, pattern in entries:
     # The curl rule starts on the preceding line and spans two source lines.
     multiline = (path, number) in {
         ("tests/unit/test_privacy_rules.py", "77"),
-        ("docs/en/api/08-admin.md", "91"),
-        ("docs/en/api/08-admin.md", "122"),
+        ("docs/en/api/08-admin.md", "120"),
+        ("docs/en/api/08-admin.md", "151"),
     }
     lines.append("".join(all_lines[int(number) - (2 if multiline else 1):int(number)]))
 (work / "exact-fixtures.txt").write_text("".join(lines))
@@ -184,6 +184,7 @@ s = s.replace("_api_key", "_api_keZ").replace("ABCDEF'", "ABCDEG'")
 s = s.replace("your-admin-api-key", "your-admin-api-keZ")
 s = s.replace("your-root-api-key", "your-root-api-keZ")
 s = s.replace("ov-bob-" + "secret-9012", "ov-bob-" + "secret-9013")
+s = s.replace("plain-" + "secret-1", "plain-" + "secret-2")
 p.write_text(s)
 PY
     g -C "$work/exact-fixtures" add fixture.txt
@@ -191,6 +192,10 @@ PY
     for rule in aws-access-token curl-auth-user generic-api-key curl-auth-header; do
         expect_out "changed fixture retains $rule coverage" "rule $rule"
     done
+    # Each changed line needs its own finding: a finding on another line with the same rule is not enough.
+    changed_mcp=$(printf '%s%s' plain- secret-2)
+    mcp_line=$(grep -nF -- "$changed_mcp" "$work/exact-fixtures/fixture.txt" | cut -d: -f1)
+    expect_out "changed MCP fixture line: finding" "fixture.txt:$mcp_line  rule generic-api-key"
 fi
 
 echo "# authentication placeholder allowlist"

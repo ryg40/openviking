@@ -17,7 +17,7 @@
 #       path). The scan uses these lines only when the base commit is not in
 #       the repository (a shallow clone). No rule of .local/host-values.deny
 #       goes into this file.
-tag	v0.5.6	831ad81f5838d3502812a48bbec2e1d2930ed13c
+tag	v0.5.7	585e854831b689f44afa8510bfc671617912838f
 # Upstream demo evidence of the Pi context-management example: a zip of
 # 74 text files (JSON, logs, Markdown, scripts); tree mode reads it: no finding.
 archive	7110648c99e89cf8e35d9ae5a5f50cdc887b23f9	examples/pi-experimental-context-management/demo-evidence/pi-ctxwin-demo.zip
@@ -42,6 +42,16 @@ archive	e595b0afcdad4af88de45a7096df0acd67b79872	docs/images/quickstart/live-con
 archive	b0763660ab9ab163714d8f1aeb02ba90c135629d	openviking/server/account_stores/sql/postgres/init.sql
 archive	c5042210c79efe6203d04cac5838ca156b392b39	openviking/service/sql/001_watch_tasks_postgres.sql
 archive	7cf35b62a1de6bc39b6528dcc03851e7e826856a	openviking/service/sql/task_store_postgres_init.sql
+# Upstream QueueFS and usage-audit PostgreSQL schemas and migration contain DDL and schema version metadata only.
+archive	b049646493f7d6eedf0292b019b8bd45c6ddb484	crates/ragfs/src/plugins/queuefs/postgres_schema.sql
+archive	af4d2360c50805a3b214000e5125499ad42cec71	openviking/observability/usage_audit/sql/001_usage_audit_postgres.sql
+archive	e46c0cab0f00e26185774ad1f0bff47db8c324fb	openviking/observability/usage_audit/sql/002_usage_audit_deletion_fence.sql
+# Upstream account-store migration, compile-store and snapshot-log schemas contain DDL only.
+archive	99428f2ba6b23cc18bc46bdc937ec30d4eade111	openviking/server/account_stores/sql/changes/0002_account_frozen_files.sql
+archive	0322a82f4a584537a557f17e8ad2e6cca0ba7252	openviking/service/sql/compile_store_init.sql
+archive	43a904bfdb9d7bbe8aba79658e9d1c602996d60d	openviking/service/sql/compile_store_postgres_init.sql
+archive	0b6ae430308e9dd3077063a120bf59df55702472	openviking/service/sql/snapshot_log_mysql_init.sql
+archive	9a2a137fe54a193a4d497af57b83b33b150188b8	openviking/service/sql/snapshot_log_postgres_init.sql
 hit	07956b779b0204b8bb3d6912dc80a628bdbdc11d	tests/server/test_store_assembly.py
 hit	0d5723215bea5c337aa2343906a52ae58e3f11f6	tests/misc/test_network_guard.py
 hit	0e0e0723ffb6386b035c6766630f55eb7c46c35d	docs/en/guides/11-grafana-prometheus.md
@@ -66,9 +76,10 @@ hit	8bd846eac2a65da9226c5269ec8cc0254d88e5ed	web-studio/src/features/admin/gatew
 hit	908436825da77071317bf72ef1b6d240a34d8893	tests/misc/test_network_guard.py
 hit	97d9f210a967ba60ae3ad73c3aace91cfe5a49ad	examples/openclaw-plugin/skills/install-openviking-memory/SKILL.md
 hit	9ac61d690367f6ee26a3d513cfac81e48f2bc727	web-studio/src/features/connection/lib/profiles.test.ts
+hit	aa29c343cf2479eda9bb07f74d22215ea961f0ee	docs/en/api/05-sessions.md
+hit	aa29c343cf2479eda9bb07f74d22215ea961f0ee	docs/zh/api/05-sessions.md
 hit	ac049fc678f08081abc13fe93ffba1e612900f44	web-studio/src/features/admin/gateway/lib/format.test.ts
 hit	bad23d24aef5f87217b3a51a111132cffe4b7a44	tests/vectordb/test_opengauss_adapter_complete.py
-hit	bc3ed94dbf6742148d8520e3c29bf0781af30f2a	tests/server/test_auth.py
 hit	c1a0f03cda879c7cfa5a564b3a3a249335ec4c55	examples/openclaw-plugin/skills/install-openviking-memory/SKILL.md
 hit	c7375ad6189e9aff58e54201612e2a5a46166147	examples/openclaw-plugin/tests/e2e/test-archive-expand.py
 hit	c897d935415ada5fc46d587b1909cf9f7110448a	openviking/utils/network_guard.py
@@ -80,3 +91,4 @@ hit	e608dcd473c0648d33aefcb3d3d11119d6e7ee1e	web-studio/src/shared/lib/studio-se
 hit	f3a9bd623a493f1436a9525711a371ca9c3fc88a	tests/unit/test_ollama_utils.py
 hit	f623524c09b5c4e189fe7a9c54533fc22e14f927	web-studio/src/features/admin/gateway/lib/upstream-schema.test.ts
 hit	fbafa054bf67ad22198ab8ea24bdad005fa662f9	examples/openclaw-plugin/docs/openviking-openclaw-plugin-guide.md
+hit	ffd926f61012bb35f62a7dd5a3f86eb91935f145	tests/server/test_auth.py

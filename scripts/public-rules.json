@@ -20,6 +20,31 @@
   "exceptions": [
     {
       "rule": "machine-path",
+      "line_blob": "c7aa7fe8195b5a93e815d876331adfad576f3a16",
+      "reason": "Upstream Admin API example for account users, not a host path."
+    },
+    {
+      "rule": "machine-path",
+      "line_blob": "41248013ae810203d2215e1dfff3ed4cea35deee",
+      "reason": "Upstream Admin API example for account users, not a host path."
+    },
+    {
+      "rule": "machine-path",
+      "line_blob": "b9e8083790286db97325694ecaf1461340b407ba",
+      "reason": "Upstream Admin API example for account users, not a host path."
+    },
+    {
+      "rule": "machine-path",
+      "line_blob": "6aed173ddf2abc3ab78c7d3e62ffff96805df8ee",
+      "reason": "Upstream Admin API route for account users, not a host path."
+    },
+    {
+      "rule": "machine-path",
+      "line_blob": "dd403107d52198ac85bd27645c5a529cf6e79a60",
+      "reason": "Upstream Admin API route for account users, not a host path."
+    },
+    {
+      "rule": "machine-path",
       "line_blob": "23e981456f70960311f33f2e38b30afbce48c51c",
       "reason": "Upstream Admin API example for account users, not a host path."
     },
@@ -775,7 +800,7 @@
     },
     ".github/scripts/database_integration.py": {
       "mode": "100644",
-      "blob": "e6b7fc7ba432d4bbda394093271749d0f30e84d7"
+      "blob": "9e8b052b03c269495a642f6be8856155b1a78fe3"
     },
     ".github/scripts/build-plugin-downloads.sh": {
       "mode": "100755",
@@ -815,7 +840,7 @@
     },
     ".github/scripts/ci_plan.py": {
       "mode": "100644",
-      "blob": "80de5a798205f90fb577f4a69e6b853eafb96c1b"
+      "blob": "e4d7c615238b716c2b4043a850cc35286cbb612d"
     },
     ".github/scripts/native_bundle.py": {
       "mode": "100644",
@@ -1684,6 +1709,60 @@
           "python-image"
         ],
         "reason": "Stage cell is the single documented image name; freshness checks its ARG."
+      },
+      {
+        "path": "docs/en/agent-integrations/11-pi.md",
+        "pattern": "`sealSecrets` .* needs OpenViking server [0-9]+\\.[0-9]+\\.[0-9]+ or newer\\.",
+        "values": [
+          "upstream-version"
+        ],
+        "reason": "Upstream minimum server version requirement for secret sealing, not a release pin copy.",
+        "line_blob": "df8031074c33f99f9519ec0e39ee9ba4bec352d0"
+      },
+      {
+        "path": "docs/en/agent-integrations/11-pi.md",
+        "pattern": "- \\*\\*When sealing cannot be done\\*\\* \\(a server older than [0-9]+\\.[0-9]+\\.[0-9]+, .*",
+        "values": [
+          "upstream-version"
+        ],
+        "reason": "Upstream minimum server version requirement for secret sealing, not a release pin copy.",
+        "line_blob": "a0451110e48c1da7ec90237307ab11cfa7d3b195"
+      },
+      {
+        "path": "docs/zh/agent-integrations/11-pi.md",
+        "pattern": "`sealSecrets` .*需要 OpenViking 服务端 [0-9]+\\.[0-9]+\\.[0-9]+ 或更新版本。",
+        "values": [
+          "upstream-version"
+        ],
+        "reason": "Upstream minimum server version requirement for secret sealing, not a release pin copy.",
+        "line_blob": "1182f03dbb97077062758e22deafd18e9a7aa1db"
+      },
+      {
+        "path": "docs/zh/agent-integrations/11-pi.md",
+        "pattern": "- \\*\\*无法封存时\\*\\*（服务端低于 [0-9]+\\.[0-9]+\\.[0-9]+，.*",
+        "values": [
+          "upstream-version"
+        ],
+        "reason": "Upstream minimum server version requirement for secret sealing, not a release pin copy.",
+        "line_blob": "7c3f1323ed29e9154f8e3e83c52b5daae7d9774f"
+      },
+      {
+        "path": "examples/pi-coding-agent-extension/README.md",
+        "pattern": "None has a workspace key, .* Sealing needs OpenViking server [0-9]+\\.[0-9]+\\.[0-9]+ or newer .*",
+        "values": [
+          "upstream-version"
+        ],
+        "reason": "Upstream minimum server version requirement for secret sealing, not a release pin copy.",
+        "line_blob": "a7b29d34aa2bd8443a7f976c4b0d351780740a48"
+      },
+      {
+        "path": "examples/pi-coding-agent-extension/README.md",
+        "pattern": "Sealing cannot be done when the server is older than [0-9]+\\.[0-9]+\\.[0-9]+, .*",
+        "values": [
+          "upstream-version"
+        ],
+        "reason": "Upstream minimum server version requirement for secret sealing, not a release pin copy.",
+        "line_blob": "9c09a8eb4bd3ab538b86b14911ae958c9004f4c0"
       }
     ]
   }

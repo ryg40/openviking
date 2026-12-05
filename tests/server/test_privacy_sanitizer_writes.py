@@ -1,15 +1,18 @@
 # Copyright (c) 2026 Beijing Volcano Engine Technology Co., Ltd.
 # SPDX-License-Identifier: AGPL-3.0
 
+import asyncio
 import json
+from dataclasses import replace
 
 import pytest
 
 from openviking.privacy.reference import build_privacy_field_reference
+from openviking.privacy.service import ensure_credential_revision_file
 from openviking.server.config import UserSettingsPatch
 from openviking.server.identity import RequestContext, Role
 from openviking.server.user_config import patch_user_config
-from openviking_cli.exceptions import InvalidArgumentError
+from openviking_cli.exceptions import InvalidArgumentError, NotFoundError
 from openviking_cli.session.user_id import UserIdentifier
 
 
@@ -75,6 +78,30 @@ async def test_service_components_share_one_privacy_sanitizer(service):
     assert service.fs._privacy_sanitizer is service.privacy_sanitizer
     assert service._skill_processor._privacy_sanitizer is service.privacy_sanitizer
     assert service._resource_processor._privacy_sanitizer is service.privacy_sanitizer
+
+
+async def test_global_write_masks_shared_directory_summaries_in_auto_strict(service):
+    ctx = RequestContext(user=service.user, role=Role.GLOBAL)
+    settings = UserSettingsPatch.model_validate({"privacy": {"mode": "auto_strict"}})
+    await patch_user_config(service.viking_fs, ctx, settings)
+    secret = "Fake summary for testing."  # Emitted by the service fixture's VLM.
+    await service.privacy_configs.upsert(ctx, "credential", "deployment", {"key": secret})
+
+    parent = "viking://resources/team/deployment"
+    reference = build_privacy_field_reference(ctx.user.user_id, "credential", "deployment", "key")
+    background = replace(ctx, bypass_acl=True)
+    assert await service.fs.make_visible(parent, secret, background) == reference
+    matcher = await service.privacy_sanitizer.prepare_matcher(background)
+    assert [match.reference for match in matcher(secret)] == [reference]
+    assert background.bypass_acl
+
+    await service.fs.write(f"{parent}/guide.md", "Deployment steps.", ctx, mode="create", wait=True)
+    await service.resources.wait_processed()
+
+    for name in (".abstract.md", ".overview.md"):
+        stored = await service.viking_fs.read_file(f"{parent}/{name}", ctx=ctx)
+        assert reference in stored
+        assert secret not in stored
 
 
 async def test_skill_preserves_metadata_and_protects_body_through_add_update_and_read(
@@ -261,3 +288,116 @@ async def test_resource_import_follows_matching_scope(service, tmp_path):
     )
     assert secret not in stored
     assert expected in stored
+
+
+def _cap_exact_lock_timeout(agfs, monkeypatch, cap_secs: float = 0.2) -> None:
+    acquire_exact = agfs.pathlock_acquire_exact
+
+    async def fast_acquire_exact(path, timeout_secs=0.0, owner_lease_ref=None):
+        return await acquire_exact(
+            path, timeout_secs=min(timeout_secs, cap_secs), owner_lease_ref=owner_lease_ref
+        )
+
+    monkeypatch.setattr(agfs, "pathlock_acquire_exact", fast_acquire_exact)
+
+
+async def _assert_no_revision_file(service, ctx: RequestContext) -> None:
+    uri = service.privacy_configs._credential_revision_uri(ctx)
+    with pytest.raises((NotFoundError, FileNotFoundError)):
+        await service.viking_fs.read_file_bytes(uri, ctx=ctx)
+
+
+@pytest.mark.parametrize("borrowed", [False, True])
+async def test_writes_under_a_user_tree_lease_do_not_wait_for_a_revision(
+    service, monkeypatch, borrowed
+):
+    # A fresh user resolves to implicit auto_strict, so each text write runs the matcher.
+    ctx = RequestContext(
+        user=UserIdentifier(service.user.account_id, f"leased-writer-{int(borrowed)}"),
+        role=Role.USER,
+    )
+    agfs = service.viking_fs._async_agfs
+    _cap_exact_lock_timeout(agfs, monkeypatch)
+    user_root = f"viking://user/{ctx.user.user_id}"
+    lease = await agfs.pathlock_acquire_tree(service.viking_fs._uri_to_path(user_root, ctx=ctx))
+    try:
+        lease_ref = await agfs.pathlock_as_borrowed(lease) if borrowed else lease
+        uri = f"{user_root}/memories/note.md"
+        await service.viking_fs.write_file(uri, "hello", ctx=ctx, lease_ref=lease_ref)
+        await service.viking_fs.append_file(uri, " world", ctx=ctx, lease_ref=lease_ref)
+        await _assert_no_revision_file(service, ctx)
+    finally:
+        await agfs.pathlock_release(lease)
+
+    assert await service.viking_fs.read_file(uri, ctx=ctx) == "hello world"
+
+
+async def test_initial_credential_revision_is_per_user_and_writes_nothing(service):
+    privacy = service.privacy_configs
+    alice = RequestContext(user=UserIdentifier(service.user.account_id, "rev-a"), role=Role.USER)
+    bob = RequestContext(user=UserIdentifier(service.user.account_id, "rev-b"), role=Role.USER)
+    initial = await privacy.credential_revision(alice)
+    assert initial == await privacy.credential_revision(alice)
+    assert initial != await privacy.credential_revision(bob)
+    await _assert_no_revision_file(service, alice)
+
+    await privacy.upsert(alice, "credential", "svc", {"token": "initial-rev-secret"})
+    persisted = await privacy.credential_revision(alice)
+    assert persisted != initial
+    raw = await service.viking_fs.read_file_bytes(
+        privacy._credential_revision_uri(alice), ctx=alice
+    )
+    assert json.loads(raw.decode("utf-8"))["revision"] == persisted
+
+
+async def test_user_setup_gives_each_life_of_a_user_a_fresh_revision(service):
+    privacy = service.privacy_configs
+    user = UserIdentifier(service.user.account_id, "rev-life")
+    ctx = RequestContext(user=user, role=Role.USER)
+    initial = await privacy.credential_revision(ctx)
+    await service.initialize_user_directories(ctx)
+    first = await privacy.credential_revision(ctx)
+    assert first != initial
+    await service.initialize_user_directories(ctx)
+    assert await privacy.credential_revision(ctx) == first
+
+    # Identity deletion removes the user tree; the same id set up again is a new user.
+    root_ctx = RequestContext(user=user, role=Role.ROOT)
+    await service.viking_fs.rm(f"viking://user/{user.user_id}", recursive=True, ctx=root_ctx)
+    await service.initialize_user_directories(ctx)
+    assert await privacy.credential_revision(ctx) not in {initial, first}
+
+
+async def test_setup_after_recreation_does_not_use_the_former_users_matcher(service):
+    privacy = service.privacy_configs
+    sanitizer = service.viking_fs._privacy_sanitizer
+    user = UserIdentifier(service.user.account_id, "rev-summary")
+    ctx = RequestContext(user=user, role=Role.USER)
+    root_ctx = RequestContext(user=user, role=Role.ROOT)
+    user_root = f"viking://user/{user.user_id}"
+    phrase = "persistent data storage"
+    await service.initialize_user_directories(ctx)
+    await privacy.upsert(ctx, "credential", "svc", {"token": phrase})
+    # A user set up by an older version has values but no revision file, and a
+    # server started after the upgrade has no matcher of that user yet.
+    await service.viking_fs.rm(privacy._credential_revision_uri(ctx), ctx=root_ctx)
+    sanitizer._cache.clear()
+    warm = await sanitizer.sanitize_for_write(phrase, ctx=ctx, uri=f"{user_root}/memories/a.md")
+    assert phrase not in warm
+
+    await service.viking_fs.rm(user_root, recursive=True, ctx=root_ctx)
+    await service.initialize_user_directories(ctx)
+
+    # The preset user root overview names the same phrase; the new user has no values.
+    raw = await service.viking_fs.read_file_bytes(f"{user_root}/.overview.md", ctx=ctx)
+    overview = raw.decode("utf-8")
+    assert phrase in overview.lower()
+    assert "ov_privacy" not in overview
+
+
+async def test_setup_without_a_lease_creates_one_revision(service):
+    ctx = RequestContext(user=UserIdentifier(service.user.account_id, "rev-race"), role=Role.USER)
+    created = await asyncio.gather(
+        *(ensure_credential_revision_file(service.viking_fs, ctx) for _ in range(4))
+    )
+    assert sorted(created) == [False, False, False, True]

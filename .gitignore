@@ -272,3 +272,4 @@ secrets/
 *.bundle
 *.bak
 *.bak-*
+/benchmark/ark4-0/
