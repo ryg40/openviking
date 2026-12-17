@@ -69,14 +69,14 @@ Podman uses Buildah to build images ([Podman build documentation](https://docs.p
 Buildah ignores the BuildKit `# syntax=` directive; it does not pull that frontend.
 Buildah supports `RUN --mount=type=cache` with `id` since v1.24.0.
 Its builder sets `TARGETPLATFORM` automatically; the `ARG TARGETPLATFORM` lines expose it within each stage.
-The release announcement, mount documentation and vendored builder source are in the [Mac Sources table](mac.md#sources).
+Sources: the [Buildah 1.24.0 announcement](https://buildah.io/releases/2022/01/26/Buildah-version-v1.24.0.html), its [mount options](https://github.com/podman-container-tools/buildah/blob/v1.24.0/docs/buildah-run.1.md), and the image builder in Podman v5.6.2 ([`parser.go`](https://github.com/podman-container-tools/podman/blob/v5.6.2/vendor/github.com/openshift/imagebuilder/dockerfile/parser/parser.go), [`dispatchers.go`](https://github.com/podman-container-tools/podman/blob/v5.6.2/vendor/github.com/openshift/imagebuilder/dispatchers.go)).
 
 Verified on Linux `amd64` with Podman 5.8.7 and Buildah 1.43.4, run as root: `gateway` and `smoke` pass.
 In the same run, `test` and `release` refuse this engine with exit code 1.
 Buildah writes the OCI image format. That format has no `HEALTHCHECK`, so Buildah drops the instruction with a warning.
 `compose.yaml` defines its own health check.
-Not verified: a Podman build for `linux/arm64`, a build with Podman as a normal user (rootless) and a build on a Mac.
-[Mac instructions](mac.md) describe the VM, Compose provider and unchanged Docker CLI tests.
+Not verified: a Podman build for `linux/arm64` and a build with Podman as a normal user (rootless).
+The [Mac instructions](mac.md) use Colima and the default `BUILD_ENGINE=docker`, not Podman.
 
 ### Variables
 
@@ -166,11 +166,11 @@ The pins are in the `ARG` defaults of the `Dockerfile` and again in the
 variables of `docker-bake.hcl`, so that `docker buildx bake --print` shows
 them. `build.sh` refuses to build when the two copies differ.
 
-Other inputs are pinned by lock files: npm (`web-studio/package-lock.json`,
+Other inputs are pinned by lock files: npm (`web-studio/package-lock.json` and `frontend/package-lock.json`,
 `npm ci`), Python (`uv.lock`, `uv sync --locked`), Rust crates
 (`Cargo.lock`). Not pinned: the Debian packages that `apt-get` installs in the
-Python build stage and the runtime stage. They are the current trixie
-packages at build time.
+Studio stage, the Python build stage and the runtime stage. They are the current
+trixie packages at build time.
 
 ### Decisions
 
@@ -211,7 +211,7 @@ No stage, `COPY`, cache mount or command of upstream changed.
 `.dockerignore` excludes everything, then permits the `COPY` sources:
 `Cargo.toml`, `Cargo.lock`, `pyproject.toml`, `uv.lock`, `setup.py`,
 `README.md`, `scripts/build_support/`, `bot/`, `crates/`, `openviking/`,
-`openviking_cli/`, `openviking_gateway/`, `src/`, `third_party/`, `web-studio/`, and the two files in
+`openviking_cli/`, `openviking_gateway/`, `src/`, `third_party/`, `web-studio/`, `frontend/`, and the two files in
 `deploy/docker/`. Inside these, local artifacts (`.env*`, `.venv`,
 `__pycache__`, `node_modules`, `target/`, build output, logs) are excluded at
 any depth. `data/`, `.env`, `.local/`, `.git/`, `examples/`, `docs/`,
@@ -226,8 +226,8 @@ Check the `transferring context` line of `sh scripts/build.sh gateway`.
 | Endpoint | Used by | Redirect |
 | --- | --- | --- |
 | Docker Hub (`registry-1.docker.io`, `auth.docker.io`, its blob CDN) | base images and the frontend | `REGISTRY_PREFIX`; `BUILDKIT_SYNTAX` for the frontend |
-| `deb.debian.org` | `apt-get` in the Python build stage and the runtime stage | no argument; an HTTP proxy (`HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` are predefined build arguments) or a mirror in the base image. Open point |
-| `registry.npmjs.org` | `npm ci` in the Studio stage (and the npm update notice) | `--build-arg npm_config_registry=<url>` |
+| `deb.debian.org` | `apt-get` in the Studio stage, the Python build stage and the runtime stage | no argument; an HTTP proxy (`HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY` are predefined build arguments) or a mirror in the base image. Open point |
+| `registry.npmjs.org` | two `npm ci` runs in the Studio stage, for `web-studio/` and `frontend/` (and the npm update notice) | `--build-arg npm_config_registry=<url>` |
 | `pypi.org`, `files.pythonhosted.org` | `pip install uv`; `uv sync` (locked packages and build dependencies) | `--build-arg PIP_INDEX_URL=<url>` for pip; `--build-arg UV_DEFAULT_INDEX=<url>` for uv |
 | `index.crates.io`, `static.crates.io` | `cargo build` of `ov` and `ragfs-python` (RAGFS: Rust filesystem for content storage) | none that works through the environment (see below). Open point |
 

@@ -23,7 +23,13 @@ ARG TARGETPLATFORM
 ARG npm_config_registry
 WORKDIR /app/web-studio
 
-# Keep npm install cached when only Studio sources change.
+# Shared UI CAD worker bundling patches @node-projects/acad-ts via `git apply`.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    git \
+ && rm -rf /var/lib/apt/lists/*
+
+# Studio uses the shared UI workspace as a local npm dependency.
+COPY frontend/ ../frontend/
 COPY web-studio/package.json web-studio/package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm,id=npm-${TARGETPLATFORM} npm ci
 COPY web-studio/ ./

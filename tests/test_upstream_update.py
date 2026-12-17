@@ -406,7 +406,7 @@ class FixtureTests(unittest.TestCase):
 
     def test_pi_node_requirement(self):
         self.git("switch", "upstream")
-        pi_path = self.repo / "examples/memory-plugin-shared/example.test.mjs"
+        pi_path = self.repo / "examples/agent-hook-plugin/lib/example.mjs"
         pi_path.parent.mkdir(parents=True)
         pi_path.write_text("// Synthetic shared-library change.\n")
         self.git("add", ".")
@@ -454,7 +454,8 @@ class FixtureTests(unittest.TestCase):
                     self.assertFalse(any(argv[0] == "npm" or argv[:2] == ["node", "--test"]
                                          or argv == ["node", "examples/memory-plugin-shared/sync.mjs"]
                                          for argv in calls))
-                for name in ("pi-install", "pi-sync", "pi-tests", "shared-tests"):
+                for name in ("pi-install", "dsh-install", "pi-sync", "pi-tests", "shared-tests",
+                             "hook-plugin-tests"):
                     self.assertEqual(steps[name]["status"], "passed" if accepted else "skipped")
                 self.assertFalse((Path(result["run_directory"]) / "clone").exists())
                 self.assertEqual(self.state(), before)

@@ -304,13 +304,15 @@ def commands(script):
                 path_exists(tokens[1])
             else:
                 require(len(tokens) == 3 and tokens[1] == "--test" and tokens[2] in
-                        ("examples/pi-coding-agent-extension/tests/*.test.mjs", "examples/memory-plugin-shared/*.test.mjs"),
+                        ("examples/pi-coding-agent-extension/tests/*.test.mjs", "examples/memory-plugin-shared/*.test.mjs",
+                         "examples/agent-hook-plugin/hosts/*/*.test.mjs"),
                         "unapproved Node test")
                 path_exists(tokens[2])
         else:
-            require(tokens == ["npm", "ci", "--prefix", "examples/pi-coding-agent-extension", "--ignore-scripts"],
+            require(len(tokens) == 5 and tokens[:3] == ["npm", "ci", "--prefix"] and tokens[4] == "--ignore-scripts"
+                    and tokens[3] in ("examples/pi-coding-agent-extension", "examples/dsh-memory-plugin"),
                     "command outside contract")
-            path_exists("examples/pi-coding-agent-extension/package-lock.json")
+            path_exists(tokens[3] + "/package-lock.json")
 
 
 def validate(path, workflow):
@@ -392,9 +394,11 @@ def validate(path, workflow):
                          BASE_LOOKUP, *BASE_LOAD, 'sh scripts/scan.sh --level fail image "$image" "$base_image"',
                          'set -eu', 'test "$(node -p \'Number(process.versions.node.split(".")[0]) >= 24\')" = true',
                          'npm ci --prefix examples/pi-coding-agent-extension --ignore-scripts',
+                         'npm ci --prefix examples/dsh-memory-plugin --ignore-scripts',
                          'node examples/memory-plugin-shared/sync.mjs',
                          'node --test examples/pi-coding-agent-extension/tests/*.test.mjs',
-                         'node --test examples/memory-plugin-shared/*.test.mjs']
+                         'node --test examples/memory-plugin-shared/*.test.mjs',
+                         'node --test examples/agent-hook-plugin/hosts/*/*.test.mjs']
             require(runs == expected, "build commands or their order changed")
 
     # Pins belong to their existing source files, never the workflow text.

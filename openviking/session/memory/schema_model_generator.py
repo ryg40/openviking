@@ -135,7 +135,6 @@ class SchemaModelGenerator:
         # their self/peer targets are derived from message ranges instead of explicit routing fields.
         has_ranges = any(field.name == "ranges" for field in memory_type.fields)
         if has_peer_scope and memory_type.peer_enabled and not has_ranges:
-            peer_values = ", ".join(role_scope.peer_ids)
             field_definitions["peer_id"] = (
                 Optional[str],
                 Field(
@@ -143,7 +142,8 @@ class SchemaModelGenerator:
                     description=(
                         "Stable peer identity to write peer memory for. "
                         "Use only when the memory describes a peer instead of the current user. "
-                        f"Available peer_id values in this session: {peer_values}"
+                        "The 'Session Peers' message after these rules lists the available "
+                        "peer_id values."
                     ),
                 ),
             )
@@ -250,6 +250,22 @@ class SchemaModelGenerator:
         # Store in cache with appropriate key
         self._flat_data_models[cache_key] = model
         return model
+
+    def render_session_peers(self, role_scope: Optional[RoleScope]) -> str:
+        """Render the peer list that the peer_id description points to.
+
+        The list stays out of the schema text so that the rules are the same for
+        each session and the provider can reuse them from its prompt cache.
+        """
+        peer_ids = getattr(role_scope, "peer_ids", None)
+        if not peer_ids:
+            return ""
+        if not any(
+            "peer_id" in self.create_flat_data_model(schema, role_scope).model_fields
+            for schema in self.schemas
+        ):
+            return ""
+        return "## Session Peers\nAvailable peer_id values in this session: " + ", ".join(peer_ids)
 
     def generate_all_models(self, include_disabled: bool = True) -> Dict[str, Type[BaseModel]]:
         """

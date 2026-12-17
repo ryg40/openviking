@@ -128,7 +128,7 @@ The output line `scan: <n> finding(s) in upstream content accepted (...)` gives 
 
 Five additional upstream fixture lines have exact, anchored line exceptions with their line hashes recorded in `.gitleaks.toml`.
 They cover synthetic AWS credentials, a formatted curl user value, two test keys and a captured tool command.
-Later exact entries cover CLI and history-import fixtures, two admin API documentation placeholders, a Studio user-switch test key, and one MCP privacy test value.
+Later exact entries cover CLI and history-import fixtures, two admin API documentation placeholders, a Studio user-switch test key, one MCP privacy test value, and one synthetic GitHub token of a gateway failover test.
 The exceptions do not accept changed values or adjacent secret lines.
 `tests/test_public_check.sh` checks the current line hashes and negative controls; the scanner suite checks actual findings.
 Three lines removed in the current upstream release keep their exact rules for history scans.
@@ -143,17 +143,27 @@ One more family holds a local file:
 
 | Family | Values | Findings | Reason |
 | --- | --- | --- | --- |
-| Local test fixture, dummy value, present in history: `examples/pi-coding-agent-extension/tests/capture-adapter.test.mjs` | `bearer-value` | 1 | Dummy `Authorization: Bearer` value of a redaction test. The exact allowlist entry permits this fixture in tree and history scans. `sh tests/test_scan.sh` checks that a different bearer value still fails. |
+| Local test fixture, dummy value, present in history: `examples/pi-coding-agent-extension/tests/capture-local.test.mjs` | `bearer-value` | 1 | Dummy `Authorization: Bearer` value of a redaction test. The exact allowlist entry permits this fixture in tree and history scans. `sh tests/test_scan.sh` checks that a different bearer value still fails. |
 
-The upstream finding `benchmark/locomo/openclaw/run_full_eval.sh:22` (`generic-api-key`, a hardcoded `GATEWAY_TOKEN`) has no allowlist entry: the literal is removed from the tree (section "Local changes to upstream files for secrets").
+### Built web studio
+
+The build of the web studio makes minified bundles that are not in the source tree. Only the mode `image` reads them.
+One entry accepts one match in them. It belongs to the rule `generic-api-key` in `.gitleaks.toml`, not to the other secret rules.
+
+| Built file | Match | Findings | Reason |
+| --- | --- | --- | --- |
+| `public-api-<hash>.js` in the `assets` directory of the built studio in the Python package | The string `__OPENVIKING_STUDIO_SESSION_SECRET_STATE__`, then the assignment of `globalThis` to a variable of one to three characters | 1 | Code, not a secret. `web-studio/src/shared/lib/session-secret-storage.ts` names a global state key, and the minifier puts the next variable directly after it. |
+
+The entry needs the path and the whole match (`condition = "AND"`, `regexTarget = "match"`). It accepts a new file hash and a new short variable name, because each build can change them.
+Another value after the same string, another secret on the same line and the same text in another bundle remain findings.
+Do not use `regexTarget = "line"` for a minified bundle: one line can hold more than 100,000 characters, and a line entry hides each secret on it.
 
 ### Local changes to upstream files for secrets
 
 A hardcoded secret in an upstream file gets no allowlist entry. It is removed from the tree by a local change to the upstream file. Each later sync must keep the local change.
 
-| Path | Change and reason | History | Sync |
-| --- | --- | --- | --- |
-| `benchmark/locomo/openclaw/run_full_eval.sh` | `GATEWAY_TOKEN` comes from the environment; the script stops when it is empty. The header shows its use. No hardcoded token remains in the file. | Upstream history still holds the value. Keep that history on the private development branch, not `portable`. | When the file conflicts, keep the local line. |
+No such local change is active. Upstream now reads the `GATEWAY_TOKEN` of `benchmark/locomo/openclaw/run_full_eval.sh` from the environment, and the script stops when it is empty.
+Upstream history still holds the former value. Keep that history on the private development branch, not `portable`.
 
 ### Protocol address constants
 
@@ -167,13 +177,16 @@ No image scanner rule or host-value exception changes.
 
 | Blob | Path | Reason |
 | --- | --- | --- |
-| `7110648c` | `examples/pi-experimental-context-management/demo-evidence/pi-ctxwin-demo.zip` | upstream demo evidence: 74 text files; the mode `tree` reads into it and finds nothing |
+| `7110648c` | `examples/unmaintained/pi-experimental-context-management/demo-evidence/pi-ctxwin-demo.zip` | upstream demo evidence: 74 text files; the mode `tree` reads into it and finds nothing |
 
 The baseline also accepts three upstream SQL source files by exact path and blob: account initialization, its migration template and task-store initialization.
 These files define schemas and contain no row data.
 They are `openviking/server/account_stores/sql/init.sql`, `openviking/server/account_stores/sql/changes/0000_template.sql` and `openviking/service/sql/task_store_init.sql`.
 The MySQL Watch schema `openviking/service/sql/001_watch_tasks.sql` also contains only table and index definitions.
 The PostgreSQL account, Watch and task-store schemas also contain definitions and no row data.
+The account-store migration `openviking/server/account_stores/sql/changes/0002_user_frozen_files.sql` adds one column, and the two snapshot-log schemas contain definitions only.
+Two build inputs of the shared UI are archives: the SheetJS package `frontend/packages/agentic-ui/vendor/xlsx-0.20.3.tgz` and a compressed source patch of `acad-ts` in `frontend/packages/agentic-ui/patches/`.
+The scanner finds nothing in an unpacked copy of both. Not verified: that the SheetJS file equals the file of its vendor.
 An `archive` line of `scripts/upstream-base` names the exact blob and path.
 A changed file or a copy at another path is a policy finding.
 

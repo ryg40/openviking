@@ -17,9 +17,11 @@
 #       path). The scan uses these lines only when the base commit is not in
 #       the repository (a shallow clone). No rule of .local/host-values.deny
 #       goes into this file.
-tag	v0.5.7	585e854831b689f44afa8510bfc671617912838f
+tag	v0.5.9	bcb3127477e645ac2d3198b7ece9f1f28a9520b2
 # Upstream demo evidence of the Pi context-management example: a zip of
 # 74 text files (JSON, logs, Markdown, scripts); tree mode reads it: no finding.
+archive	7110648c99e89cf8e35d9ae5a5f50cdc887b23f9	examples/unmaintained/pi-experimental-context-management/demo-evidence/pi-ctxwin-demo.zip
+# The same file at its path in earlier releases, for history scans.
 archive	7110648c99e89cf8e35d9ae5a5f50cdc887b23f9	examples/pi-experimental-context-management/demo-evidence/pi-ctxwin-demo.zip
 # Upstream schema definitions and a migration template contain no row data.
 archive	3fae25d302a51a26a7b932472fbac5111fa3a2fa	openviking/server/account_stores/sql/init.sql
@@ -52,6 +54,14 @@ archive	0322a82f4a584537a557f17e8ad2e6cca0ba7252	openviking/service/sql/compile_
 archive	43a904bfdb9d7bbe8aba79658e9d1c602996d60d	openviking/service/sql/compile_store_postgres_init.sql
 archive	0b6ae430308e9dd3077063a120bf59df55702472	openviking/service/sql/snapshot_log_mysql_init.sql
 archive	9a2a137fe54a193a4d497af57b83b33b150188b8	openviking/service/sql/snapshot_log_postgres_init.sql
+# Renamed account-store migration (one ALTER TABLE) and extended snapshot-log schemas; DDL only.
+archive	38f9e079489e49e1a49167d34951af8e23ee0793	openviking/server/account_stores/sql/changes/0002_user_frozen_files.sql
+archive	ff0cf6bd0f91fe673d2d5c7ade116bcab35caa79	openviking/service/sql/snapshot_log_mysql_init.sql
+archive	72a4fa550229f338d3d75dbeeb8283d205c1a230	openviking/service/sql/snapshot_log_postgres_init.sql
+# Upstream UI build inputs: the SheetJS 0.20.3 npm package and a compressed source patch of acad-ts.
+# The package lock names the package file; the build applies the patch. An unpacked copy scans clean.
+archive	b9df84a5c07d3bb78d75e310b7931e3dbf56783e	frontend/packages/agentic-ui/vendor/xlsx-0.20.3.tgz
+archive	645211525b0529b80b92af8a85621692114ae264	frontend/packages/agentic-ui/patches/@node-projects__acad-ts@3.6.0.patch.gz
 hit	07956b779b0204b8bb3d6912dc80a628bdbdc11d	tests/server/test_store_assembly.py
 hit	0d5723215bea5c337aa2343906a52ae58e3f11f6	tests/misc/test_network_guard.py
 hit	0e0e0723ffb6386b035c6766630f55eb7c46c35d	docs/en/guides/11-grafana-prometheus.md
@@ -60,7 +70,6 @@ hit	1efeb294b907d49657e0d7d6164e45d7b8598b0e	web-studio/src/features/connection/
 hit	247a940fa7b6b446f4770f7a3035d709f5ee1141	examples/openclaw-plugin/scripts/install.sh
 hit	24a3ac925a89b458c65c191702903955c7fe7b54	tests/vectordb/test_opengauss_adapter_complete.py
 hit	266ce42abf881464be38265028737f0d0641217f	tests/test_server_config_loader.py
-hit	34da6130ca6f1d930dd0781b08f220480752d01f	examples/openclaw-plugin/tests/e2e/test-archive-expand.py
 hit	389fbc939c6325d7d3b8e76da033428d35ba17f0	web-studio/src/features/connection/hooks/use-connection-profiles.test.tsx
 hit	3aa200297402483a9c41420f2ddc7d302b72bec8	web-studio/src/shared/lib/studio-service.test.ts
 hit	484935a4da3a6f3ecfbf2df8b9b36a40253fbfd4	web-studio/src/shared/lib/studio-service.test.ts
@@ -74,21 +83,19 @@ hit	8b3ccbae88934138f1d988a62625bd9bc24b51df	openviking/utils/network_guard.py
 hit	8bbe57a4960528647cd35903b558f9900a9e5e8e	web-studio/src/shared/lib/studio-service.test.ts
 hit	8bd846eac2a65da9226c5269ec8cc0254d88e5ed	web-studio/src/features/admin/gateway/lib/format.test.ts
 hit	908436825da77071317bf72ef1b6d240a34d8893	tests/misc/test_network_guard.py
-hit	97d9f210a967ba60ae3ad73c3aace91cfe5a49ad	examples/openclaw-plugin/skills/install-openviking-memory/SKILL.md
 hit	9ac61d690367f6ee26a3d513cfac81e48f2bc727	web-studio/src/features/connection/lib/profiles.test.ts
+hit	a0098965b11b5a8a8d08960711853898d4c183d4	examples/memory-plugin-shared/installer/launcher.test.mjs
 hit	aa29c343cf2479eda9bb07f74d22215ea961f0ee	docs/en/api/05-sessions.md
 hit	aa29c343cf2479eda9bb07f74d22215ea961f0ee	docs/zh/api/05-sessions.md
 hit	ac049fc678f08081abc13fe93ffba1e612900f44	web-studio/src/features/admin/gateway/lib/format.test.ts
+hit	ba183e69969ea107f40d1ce3f02ce7f09dc53453	examples/memory-plugin-shared/installer/launcher.test.mjs
 hit	bad23d24aef5f87217b3a51a111132cffe4b7a44	tests/vectordb/test_opengauss_adapter_complete.py
-hit	c1a0f03cda879c7cfa5a564b3a3a249335ec4c55	examples/openclaw-plugin/skills/install-openviking-memory/SKILL.md
-hit	c7375ad6189e9aff58e54201612e2a5a46166147	examples/openclaw-plugin/tests/e2e/test-archive-expand.py
 hit	c897d935415ada5fc46d587b1909cf9f7110448a	openviking/utils/network_guard.py
 hit	ce61a1bce05440cc41b5189b412f123885dd3a38	tests/gateway/test_gateway_config.py
 hit	d65f23831f84bad528495399947b60223fd33b15	web-studio/src/features/connection/lib/profiles.test.ts
+hit	d8e1c9cd8827031150d3c424ffabacd6c287d54c	benchmark/document_understanding/examples/cases/03-borderless-matrix.png
 hit	e0e720ebe53ac64c5077005bde9f6aaa874895b1	tests/misc/test_network_guard.py
-hit	e2eb3e334cbd9d253b1910e39e7af620e11ac5f0	examples/openclaw-plugin/tests/e2e/test-archive-expand.py
 hit	e608dcd473c0648d33aefcb3d3d11119d6e7ee1e	web-studio/src/shared/lib/studio-service.test.ts
 hit	f3a9bd623a493f1436a9525711a371ca9c3fc88a	tests/unit/test_ollama_utils.py
 hit	f623524c09b5c4e189fe7a9c54533fc22e14f927	web-studio/src/features/admin/gateway/lib/upstream-schema.test.ts
-hit	fbafa054bf67ad22198ab8ea24bdad005fa662f9	examples/openclaw-plugin/docs/openviking-openclaw-plugin-guide.md
 hit	ffd926f61012bb35f62a7dd5a3f86eb91935f145	tests/server/test_auth.py

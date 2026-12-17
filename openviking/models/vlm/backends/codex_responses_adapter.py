@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import uuid
 from types import SimpleNamespace
 from typing import Any, Callable, Dict, List, Optional
 
@@ -173,10 +174,18 @@ def _build_chat_completion_like_response(final_response: Any, model: str) -> Any
     usage_raw = getattr(final_response, "usage", None)
     usage = None
     if usage_raw is not None:
+        input_details = _item_get(usage_raw, "input_tokens_details")
+        output_details = _item_get(usage_raw, "output_tokens_details")
         usage = SimpleNamespace(
             prompt_tokens=getattr(usage_raw, "input_tokens", 0),
             completion_tokens=getattr(usage_raw, "output_tokens", 0),
             total_tokens=getattr(usage_raw, "total_tokens", 0),
+            prompt_tokens_details=SimpleNamespace(
+                cached_tokens=_item_get(input_details, "cached_tokens", 0)
+            ),
+            completion_tokens_details=SimpleNamespace(
+                reasoning_tokens=_item_get(output_details, "reasoning_tokens", 0)
+            ),
         )
     message = SimpleNamespace(
         role="assistant",
@@ -226,6 +235,11 @@ def _build_final_response_from_stream_events(
     )
 
 
+def _prompt_cache_key(model: str, instructions: str) -> str:
+    """Return the same key for each request with the same model and instructions."""
+    return str(uuid.uuid5(uuid.NAMESPACE_URL, f"{model}\n{instructions}"))
+
+
 class CodexCompletionsAdapter:
     def __init__(
         self,
@@ -265,6 +279,13 @@ class CodexCompletionsAdapter:
         reasoning_effort = kwargs.get("reasoning_effort")
         if reasoning_effort:
             response_kwargs["reasoning"] = {"effort": reasoning_effort}
+        # Requests with the same instructions share a prompt cache when these values repeat.
+        cache_key = _prompt_cache_key(model, response_kwargs["instructions"])
+        response_kwargs["prompt_cache_key"] = cache_key
+        response_kwargs["extra_headers"] = {
+            "session-id": cache_key,
+            "x-client-request-id": cache_key,
+        }
         collected_output_items: List[Any] = []
         collected_text_deltas: List[str] = []
         has_function_calls = False
@@ -328,7 +349,11 @@ class CodexAsyncCompletionsAdapter:
     async def create(self, **kwargs) -> Any:
         if kwargs.get("stream"):
             raise NotImplementedError("Streaming is not supported for openai-codex.")
-        response = await asyncio.to_thread(self._sync_adapter._create_response, **kwargs)
+        from openviking.service.task_tracker_concurrency import run_to_completion
+
+        response = await run_to_completion(
+            lambda: asyncio.to_thread(self._sync_adapter._create_response, **kwargs)
+        )
         return response
 
 

@@ -428,9 +428,11 @@ Use Node 24 or later for the extension stage. The workflow installs it with its 
 ```sh
 test "$(node -p 'Number(process.versions.node.split(".")[0]) >= 24')" = true
 npm ci --prefix examples/pi-coding-agent-extension --ignore-scripts
+npm ci --prefix examples/dsh-memory-plugin --ignore-scripts
 node examples/memory-plugin-shared/sync.mjs
 node --test examples/pi-coding-agent-extension/tests/*.test.mjs
 node --test examples/memory-plugin-shared/*.test.mjs
+node --test examples/agent-hook-plugin/hosts/*/*.test.mjs
 ```
 
 ## Release build by hand

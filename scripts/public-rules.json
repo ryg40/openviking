@@ -265,11 +265,6 @@
     },
     {
       "rule": "document-code-path",
-      "line_blob": "f1625f8c31ffafd6f577b6f1290c5ca050d3385e",
-      "reason": "Scanner examples use upstream paths, line suffixes, or generated package paths."
-    },
-    {
-      "rule": "document-code-path",
       "line_blob": "45c57a820b3ed65c6ad24a0e57511e40005d0a48",
       "reason": "Scanner examples use upstream paths, line suffixes, or generated package paths."
     },
@@ -286,11 +281,6 @@
     {
       "rule": "document-code-path",
       "line_blob": "075191fa915d1ac8173c370d58200fe6974bef46",
-      "reason": "Extension path is source; shared output is explicitly generated."
-    },
-    {
-      "rule": "document-code-path",
-      "line_blob": "72610d1471eaa74da3de2b3e023f1fd5af805894",
       "reason": "Extension path is source; shared output is explicitly generated."
     },
     {
@@ -625,11 +615,6 @@
     },
     {
       "rule": "document-code-path",
-      "line_blob": "72ca94d91d46299eeba47386d7b0831a1a9493e2",
-      "reason": "Sync table explicitly records the deleted upstream channel generator."
-    },
-    {
-      "rule": "document-code-path",
       "line_blob": "1ef11f80e6f57fec90a3ce259370449e525b5463",
       "reason": "Sync table explicitly records deliberately deleted upstream paths."
     },
@@ -787,6 +772,21 @@
       "rule": "development-process",
       "line_blob": "8b5d4a0b13be60676b4ae82fe46f38f1dfa3b90c",
       "reason": "Exact upstream test line that names a ContentWriteCoordinator variable; not a development role."
+    },
+    {
+      "rule": "private-tracker",
+      "line_blob": "2adc3a745af57f2b5da9e67ba99c781f6114e1fb",
+      "reason": "Upstream change reference retained in a locally changed extension file."
+    },
+    {
+      "rule": "private-tracker",
+      "line_blob": "7b2a6219d0df4a46d1e8a2785efdc678889e7ee7",
+      "reason": "Upstream change reference retained in a locally changed extension file."
+    },
+    {
+      "rule": "private-tracker",
+      "line_blob": "1587577d62c6eba603253bd4375b1ee13e273ab9",
+      "reason": "Upstream test description of a commit stage, not a private tracker reference."
     }
   ],
   "github_scripts": {
@@ -804,15 +804,15 @@
     },
     ".github/scripts/build-plugin-downloads.sh": {
       "mode": "100755",
-      "blob": "584b44e18afddb6ddc8f1315be2c12a98574ea12"
+      "blob": "ae03c9967f9c8c2cc476fd33afe74517ae168b7b"
     },
     ".github/scripts/check-marketplace-archive.mjs": {
       "mode": "100644",
-      "blob": "d3b0a7108b516bb97a30dce2756caba95e919e18"
+      "blob": "3b4365009ca7fb89ccbcff327fe38eb7a3b0eae6"
     },
     ".github/scripts/generate-claude-marketplace-json.sh": {
       "mode": "100644",
-      "blob": "c1057d8012ceca31e4f6a06fe22f36ad635ae845"
+      "blob": "06cfc1ac90e2e10ae6855c4906acc7d53305479b"
     },
     ".github/scripts/opencode-release-version.mjs": {
       "mode": "100644",
@@ -832,7 +832,7 @@
     },
     ".github/scripts/stage-memory-plugin-marketplace.sh": {
       "mode": "100644",
-      "blob": "944a54b15ad4c17cac42bd2d855a3ccb40c09cb2"
+      "blob": "30ac074bca665ab1abca03c1bc4387cd56a5863c"
     },
     ".github/scripts/stamp-installer-version.sh": {
       "mode": "100755",
@@ -840,11 +840,23 @@
     },
     ".github/scripts/ci_plan.py": {
       "mode": "100644",
-      "blob": "e4d7c615238b716c2b4043a850cc35286cbb612d"
+      "blob": "761a776284b78537821cd31f74305949086fc954"
     },
     ".github/scripts/native_bundle.py": {
       "mode": "100644",
-      "blob": "dd9ff02d092e75168acc2e6cdb28aaa32d21461f"
+      "blob": "678c5fe8bc7d1a8a37103a50766c63d88b501c02"
+    },
+    ".github/scripts/build-installer-zip.mjs": {
+      "mode": "100644",
+      "blob": "dc562e0258a43e75d767487101ea9340cbcdfb3a"
+    },
+    ".github/scripts/read-plugin-versions.sh": {
+      "mode": "100755",
+      "blob": "b8a668742858aa695c5e6aa60b5a94ad6f6f1c72"
+    },
+    ".github/scripts/generate-channels-json.sh": {
+      "mode": "100755",
+      "blob": "cbfb9cd27d2891810fdd6159602120bd8eae9242"
     }
   },
   "workflows": [

@@ -19,6 +19,7 @@
 !src/
 !third_party/
 !web-studio/
+!frontend/
 !deploy/docker/openviking-entrypoint.sh
 !deploy/docker/pending_health_server.py
 
@@ -40,3 +41,4 @@ src/build/
 web-studio/dist
 web-studio/.vite
 openviking/web_studio/dist
+frontend/**/dist

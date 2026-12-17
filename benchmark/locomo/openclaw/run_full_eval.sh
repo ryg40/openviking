@@ -6,7 +6,6 @@ set -e
 OpenClaw 完整评估流程脚本
 
 用法:
-  GATEWAY_TOKEN=<gateway token> ./run_full_eval.sh  # GATEWAY_TOKEN must be set in the environment
   ./run_full_eval.sh                      # 只导入 OpenViking (所有 samples)
   ./run_full_eval.sh --with-claw-import   # 同时导入 OpenViking 和 OpenClaw (所有 samples)
   ./run_full_eval.sh --skip-import        # 跳过导入步骤 (所有 samples)
@@ -20,7 +19,11 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 INPUT_FILE="$SCRIPT_DIR/../data/locomo10.json"
 RESULT_DIR="$SCRIPT_DIR/result"
 OUTPUT_CSV="$RESULT_DIR/qa_results.csv"
-GATEWAY_TOKEN="${GATEWAY_TOKEN:?set GATEWAY_TOKEN to the token of your OpenClaw gateway}"
+GATEWAY_TOKEN="${OPENCLAW_GATEWAY_TOKEN:-}"
+if [ -z "$GATEWAY_TOKEN" ]; then
+    echo "错误: 请设置 OPENCLAW_GATEWAY_TOKEN 环境变量" >&2
+    exit 1
+fi
 
 
 # 解析参数

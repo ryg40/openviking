@@ -19,8 +19,8 @@ Run the tests in a clean worktree, not in a checkout that holds live `data/`. `t
 | Updates | `python3 -m unittest tests.test_upstream_update -v` | Python 3, Git, the upstream base commit | Detection, merge conflicts, deletion rules, qualification, bundles and caller isolation. Network and build commands are injected; no network or container runs. Run in a development checkout with the base commit, not a clone of `portable`; see [updates](update.md#local-tests). |
 | Update proposals | `python3 -m unittest tests.test_update_propose -v` | Python 3 | Candidate selection, duplicate control, candidate-only publication, failure evidence and credential isolation. Process and API calls are injected; no network or container runs. |
 | Build version | `sh tests/test_build_version.sh` | Git | The version step of `scripts/build.sh` in a repository with one parentless commit, with a stub `docker` that prints its arguments: the fallback to the `tag` line of `scripts/upstream-base`, `OPENVIKING_VERSION` wins, a `portable-v*` tag, an ancestor tag wins, a missing tag line stops the build. No image is built. |
-| Image | `sh tests/test_image.sh <image>` | Docker, a built image | Labels, user, empty state directory, no configuration in the image, `/health`, version, 401 without a key and 200 with the key, 30 s of health with failing model endpoints. No network. |
-| Compose | `OPENVIKING_IMAGE=<image> sh tests/test_compose.sh` | Docker Compose, a built image | `compose.yaml` in a temporary copy: `config`, `up -d` without a pull, health, `scripts/verify.py`, loopback port only, `down -v`. |
+| Image | `sh tests/test_image.sh <image>` | Docker, a built image | Labels, user, empty state directory, no configuration in the image, `/health`, version, 401 without a key and 200 with the key, 30 s of health with failing model endpoints. No network. It stops at once when the engine does not see `TMPDIR` ([Mac](mac.md#directories-that-the-vm-shares)). |
+| Compose | `OPENVIKING_IMAGE=<image> sh tests/test_compose.sh` | Docker Compose, a built image | `compose.yaml` in a temporary copy: `config`, `up -d` without a pull, health, `scripts/verify.py`, loopback port only, `down -v`. It stops at once when the engine does not see the copy. |
 | Tests in the image | `sh scripts/build.sh test` | Docker with Buildx, network for the build | The upstream lite test set (`tests/vectordb/`, four files) in the built image, with `--network=none`. The build fails when a test fails. |
 
 The Compose test runs verification inside the service container, so runners that use the Docker socket do not need the published port.
@@ -81,10 +81,11 @@ Run the same version check as the workflows before you prepare the extension:
 test "$(node -p 'Number(process.versions.node.split(".")[0]) >= 24')" = true
 ```
 
-The directory `shared/` of the extension is generated and not tracked. Prepare it once, and again after each change of `examples/memory-plugin-shared/`:
+The shared directory of the extension is generated and not tracked. Prepare it once, and again after each change of `examples/agent-hook-plugin/lib/` or `examples/skills/`:
 
 ```sh
 npm ci --prefix examples/pi-coding-agent-extension --ignore-scripts
+npm ci --prefix examples/dsh-memory-plugin --ignore-scripts
 node examples/memory-plugin-shared/sync.mjs
 ```
 
@@ -93,14 +94,16 @@ Then run the tests:
 ```sh
 node --test examples/pi-coding-agent-extension/tests/*.test.mjs
 node --test examples/memory-plugin-shared/*.test.mjs
+node --test examples/agent-hook-plugin/hosts/*/*.test.mjs
 ```
 
 Tests that need a Pi install can skip when its session or transcript helpers are unavailable.
 The skip messages include `pi SessionManager not resolvable` and `pi @earendil-works/pi-ai transcript helpers not resolvable`.
 The shared tests `release-marketplace.test.mjs` and `install-opencode-jsonc.test.mjs` need `zip`.
 Install `zip` in the test environment before you run those tests.
-Use the two commands above for current pass, failure and skip counts.
-Not verified: the shared suite with `zip` installed.
+The shared test file `host-table.test.mjs` needs the packages of `examples/dsh-memory-plugin/`.
+The shared test `a transcript that cannot be read acknowledges nothing` fails for the root user, because root can read each file. Run the shared tests as a normal user, or without the two `CAP_DAC_*` capabilities.
+Use the test commands above for current pass, failure and skip counts.
 
 ## Upstream tests
 

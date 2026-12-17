@@ -510,10 +510,11 @@ noscript p { padding: 16px; }
      "sub": "hooks + MCP proxy",
      "summary": "The plugin gives Claude Code long-term memory. Hooks recall context before each prompt and capture the turn after it. A local stdio proxy forwards MCP requests to the /mcp endpoint of the server.",
      "files": [
-      "examples/claude-code-memory-plugin/hooks/hooks.json",
-      "examples/claude-code-memory-plugin/scripts/auto-recall.mjs",
-      "examples/claude-code-memory-plugin/scripts/auto-capture.mjs",
-      "examples/claude-code-memory-plugin/servers/mcp-proxy.mjs"
+      "examples/agent-hook-plugin/hooks/hooks.json",
+      "examples/agent-hook-plugin/scripts/hook.mjs",
+      "examples/agent-hook-plugin/lib/flow/prompt.mjs",
+      "examples/agent-hook-plugin/lib/flow/capture.mjs",
+      "examples/agent-hook-plugin/servers/mcp-proxy.mjs"
      ],
      "keys": [
       "ovcli.conf: url",
@@ -912,8 +913,8 @@ noscript p { padding: 16px; }
      "label": "HTTP /api/v1 + /mcp",
      "detail": "Hooks send recall and capture requests to the REST API. The stdio proxy forwards MCP JSON-RPC to /mcp. Each request carries an API key of the user.",
      "files": [
-      "examples/claude-code-memory-plugin/hooks/hooks.json",
-      "examples/claude-code-memory-plugin/servers/mcp-proxy.mjs"
+      "examples/agent-hook-plugin/hooks/hooks.json",
+      "examples/agent-hook-plugin/servers/mcp-proxy.mjs"
      ]
     },
     {

@@ -86,8 +86,9 @@ The `github_scripts` map lists each retained upstream helper's path, Git mode an
 An empty map is an error.
 Each listed helper must be tracked with its exact mode and blob hash.
 No other GitHub path is accepted.
-The current tree retains fourteen helpers used by upstream packaging, plugin, database and CI helper tests.
-The channel generator is deleted because its only caller is a deleted upstream release workflow.
+The current tree retains seventeen helpers used by upstream packaging, plugin, database and CI helper tests.
+The installer archive builder and the plugin-version reader stay because the download builder calls them and the shared plugin tests run it.
+The channel generator stays because the shared test `examples/memory-plugin-shared/release-marketplace.test.mjs` calls it; the download builder writes its own channel data.
 The host-compatibility helper and its JSON configuration are deleted because no retained executable file calls them.
 The download builder and archive checker stay because the shared plugin tests call both helpers.
 The plugin-version checker is deleted because no retained executable file calls it.

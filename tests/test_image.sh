@@ -13,6 +13,8 @@
 #   EXPECTED_VERSION  exact version that /health must report (optional)
 #   EXPECTED_USER     runtime user that docs/image.md states (default root)
 #   HEALTH_TIMEOUT    seconds to wait for the first healthy answer (default 240)
+#   TMPDIR            parent of the state directory (default /tmp); the container
+#                     engine must see it
 
 set -eu
 
@@ -144,6 +146,14 @@ cat >"$state/ov.conf" <<EOF
 }
 EOF
 chmod 644 "$state/ov.conf"
+
+# An engine in a virtual machine (Colima on a Mac) mounts an empty directory
+# when the VM does not share the host path. Stop here, not after the timeout.
+docker run --rm --network none -v "$state:/state:ro" --entrypoint test "$image" \
+    -f /state/ov.conf || {
+    not_ok "the container engine does not see the files of $state; set TMPDIR to a directory that it shares (docs/mac.md)"
+    exit 1
+}
 
 docker run -d --rm --name "$name" --network none \
     -v "$state:/app/.openviking" "$image" >/dev/null

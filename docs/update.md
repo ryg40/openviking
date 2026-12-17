@@ -74,7 +74,7 @@ The shell suites cover remote setup, promotion, build versions, scanner behavior
 The dispatcher tests also exercise real Git merge ancestry and a concurrent remote update.
 It then runs build tests, gateway build, image tests, Compose tests, and layer scan.
 Qualification runs the cloned candidate's update tests. A missing test module fails that step.
-It runs Pi and shared-library tests when their paths change. These tests need Node 24 or later and `zip`.
+It runs the Pi extension, shared-library and hook plugin tests when their paths change. These tests need Node 24 or later and `zip`.
 It runs the public check after the first tree scan and again at the end.
 An early public-check failure stops the candidate before builds. A missing public check fails qualification.
 Independent checks continue after a failed step. Checks that need a failed prerequisite record a skip.

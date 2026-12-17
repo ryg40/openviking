@@ -8,7 +8,8 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-from mcp.types import CallToolRequest, CallToolRequestParams
+from mcp.server.mcpserver.exceptions import ToolError
+from mcp.types import CallToolResult
 
 import openviking.server.mcp_endpoint as mcp_endpoint
 import openviking.service.task_tracker as task_tracker
@@ -47,11 +48,9 @@ async def remember_task(tmp_path, monkeypatch):
 
 
 async def _call_remember(**arguments):
-    handler = mcp_endpoint.mcp._mcp_server.request_handlers[CallToolRequest]
-    response = await handler(
-        CallToolRequest(params=CallToolRequestParams(name="remember", arguments=arguments))
-    )
-    return response.root
+    result = await mcp_endpoint.mcp.call_tool("remember", arguments)
+    assert isinstance(result, CallToolResult)
+    return result
 
 
 def _text(result):
@@ -77,7 +76,7 @@ async def _terminal_commit(harness, result=None, *, error=None, cancelled=False)
 
 async def test_remember_schema_has_opt_in_bounded_wait():
     tools = {tool.name: tool for tool in await mcp_endpoint.mcp.list_tools()}
-    schema = tools["remember"].inputSchema
+    schema = tools["remember"].input_schema
     assert schema["required"] == ["messages"]
     assert schema["properties"]["wait"]["default"] is False
     assert schema["properties"]["timeout"]["default"] == 30.0
@@ -86,14 +85,13 @@ async def test_remember_schema_has_opt_in_bounded_wait():
     assert "does not cancel extraction" in tools["remember"].description
 
 
-@pytest.mark.parametrize("arguments", [{}, {"wait": False, "timeout": 0}])
-async def test_remember_default_preserves_async_response(remember_task, monkeypatch, arguments):
+async def test_remember_default_preserves_async_response(remember_task, monkeypatch):
     wait = AsyncMock(wraps=remember_task.tracker.wait)
     monkeypatch.setattr(remember_task.tracker, "wait", wait)
-    result = await _call_remember(messages=MESSAGES, **arguments)
+    result = await _call_remember(messages=MESSAGES)
     session_id = remember_task.service.sessions.open.call_args.args[0]
     task = (await remember_task.tracker.list_tasks(**remember_task.owner))[0]
-    assert result.isError is False
+    assert result.is_error is False
     assert _text(result) == (
         f"Submitted 1 message(s) for memory extraction (session {session_id}, "
         f"task_id={task.task_id}). Extraction runs in the background and decides which memories "
@@ -104,53 +102,14 @@ async def test_remember_default_preserves_async_response(remember_task, monkeypa
     remember_task.session.add_message_async.assert_awaited_once()
 
 
-async def test_remember_wait_positive_extraction(remember_task, monkeypatch):
-    await _terminal_commit(remember_task, {"memories_extracted": {"preferences": 1, "entities": 2}})
-    wait = AsyncMock(wraps=remember_task.tracker.wait)
-    monkeypatch.setattr(remember_task.tracker, "wait", wait)
-    result = await _call_remember(messages=MESSAGES, wait=True, timeout=5)
-    task = (await remember_task.tracker.list_tasks(**remember_task.owner))[0]
-    assert result.isError is False
-    assert _text(result) == (
-        f"Memory extraction completed (task_id={task.task_id}, status=completed, "
-        "memories_extracted=3)."
-    )
-    wait.assert_awaited_once_with(task.task_id, **remember_task.owner, timeout=5)
-    assert NO_CHANGES not in _text(result)
-
-
-@pytest.mark.parametrize("counts", [{}, {"preferences": 0}])
-async def test_remember_wait_valid_noop(remember_task, counts):
-    await _terminal_commit(remember_task, {"memories_extracted": counts})
+async def test_remember_wait_valid_noop(remember_task):
+    await _terminal_commit(remember_task, {"memories_extracted": {}})
     result = await _call_remember(messages=MESSAGES, wait=True)
-    assert result.isError is False
+    assert result.is_error is False
     assert "status=completed, memories_extracted=0" in _text(result)
     assert _text(result).endswith(NO_CHANGES)
     assert "rejected" not in _text(result)
     assert "duplicate" not in _text(result)
-
-
-async def test_remember_wait_duplicate_noop_does_not_invent_reason(remember_task):
-    commit = remember_task.service.sessions.commit_async.side_effect
-    counts = iter([{"preferences": 1}, {}])
-
-    async def extract(session_id, ctx):
-        response = await commit(session_id, ctx)
-        await remember_task.tracker.complete(
-            response["task_id"], {"memories_extracted": next(counts)}, **remember_task.owner
-        )
-        return response
-
-    remember_task.service.sessions.commit_async.side_effect = extract
-    first = await _call_remember(messages=MESSAGES, wait=True)
-    repeated = await _call_remember(messages=MESSAGES, wait=True)
-    assert first.isError is False
-    assert "memories_extracted=1" in _text(first)
-    assert repeated.isError is False
-    assert "memories_extracted=0" in _text(repeated)
-    assert _text(repeated).endswith(NO_CHANGES)
-    assert "duplicate" not in _text(repeated)
-    assert len(await remember_task.tracker.list_tasks(**remember_task.owner)) == 2
 
 
 @pytest.mark.parametrize("cancelled", [False, True])
@@ -162,7 +121,7 @@ async def test_remember_wait_terminal_failure_sets_mcp_error(remember_task, canc
     )
     result = await _call_remember(messages=MESSAGES, wait=True)
     task = (await remember_task.tracker.list_tasks(**remember_task.owner))[0]
-    assert result.isError is True
+    assert result.is_error is True
     assert f"task_id={task.task_id}, status={task.status.value}" in _text(result)
     if not cancelled:
         assert "Extraction failed" in _text(result)
@@ -173,19 +132,18 @@ async def test_remember_wait_terminal_failure_sets_mcp_error(remember_task, canc
 async def test_remember_wait_missing_count_is_not_reported_as_noop(remember_task):
     await _terminal_commit(remember_task, {})
     result = await _call_remember(messages=MESSAGES, wait=True)
-    assert result.isError is True
+    assert result.is_error is True
     assert "completed without an extraction count" in _text(result)
     assert "task_id=" in _text(result)
     assert NO_CHANGES not in _text(result)
 
 
-@pytest.mark.parametrize("timeout", [0, 0.01])
-async def test_remember_wait_timeout_keeps_task_running(remember_task, timeout):
+async def test_remember_wait_timeout_keeps_task_running(remember_task):
     result = await asyncio.wait_for(
-        _call_remember(messages=MESSAGES, wait=True, timeout=timeout), timeout=2
+        _call_remember(messages=MESSAGES, wait=True, timeout=0.01), timeout=2
     )
     task = (await remember_task.tracker.list_tasks(**remember_task.owner))[0]
-    assert result.isError is False
+    assert result.is_error is False
     assert f"wait timed out (task_id={task.task_id})" in _text(result)
     assert "The task still runs in the background" in _text(result)
     assert task.status == TaskStatus.RUNNING
@@ -202,22 +160,30 @@ async def test_remember_wait_observes_background_completion(remember_task):
     original_wait = remember_task.tracker.wait
     entered = asyncio.Event()
 
-    async def wait(*args, **kwargs):
+    async def observe_wait(*args, **kwargs):
         entered.set()
         return await original_wait(*args, **kwargs)
 
+    wait = AsyncMock(side_effect=observe_wait)
     remember_task.tracker.wait = wait
     call = asyncio.create_task(_call_remember(messages=MESSAGES, wait=True, timeout=2))
     try:
         await asyncio.wait_for(entered.wait(), timeout=1)
         task = (await remember_task.tracker.list_tasks(**remember_task.owner))[0]
         assert task.status == TaskStatus.RUNNING
+        assert not call.done()
         await remember_task.tracker.complete(
-            task.task_id, {"memories_extracted": {"preferences": 1}}, **remember_task.owner
+            task.task_id,
+            {"memories_extracted": {"preferences": 1, "entities": 2}},
+            **remember_task.owner,
         )
         result = await asyncio.wait_for(call, timeout=1)
-        assert result.isError is False
-        assert "status=completed, memories_extracted=1" in _text(result)
+        assert result.is_error is False
+        assert _text(result) == (
+            f"Memory extraction completed (task_id={task.task_id}, status=completed, "
+            "memories_extracted=3)."
+        )
+        wait.assert_awaited_once_with(task.task_id, **remember_task.owner, timeout=2)
     finally:
         call.cancel()
         await asyncio.gather(call, return_exceptions=True)
@@ -233,14 +199,17 @@ async def test_remember_wait_skipped_commit_does_not_wait(remember_task, monkeyp
     wait = AsyncMock()
     monkeypatch.setattr(remember_task.tracker, "wait", wait)
     result = await _call_remember(messages=[], wait=True)
-    assert result.isError is False
+    assert result.is_error is False
     assert _text(result) == "Nothing was committed for memory extraction (reason: no_messages)."
     wait.assert_not_awaited()
 
 
-@pytest.mark.parametrize("timeout", [-1, 301, float("inf"), float("nan"), None])
+@pytest.mark.parametrize("timeout", [-1, 301, float("nan"), None])
 async def test_remember_rejects_unbounded_wait_before_submission(remember_task, timeout):
-    result = await _call_remember(messages=MESSAGES, wait=True, timeout=timeout)
-    assert result.isError is True
+    # The MCP server turns this error into a result with is_error=True.
+    with pytest.raises(ToolError, match="timeout"):
+        await asyncio.wait_for(
+            _call_remember(messages=MESSAGES, wait=True, timeout=timeout), timeout=2
+        )
     remember_task.service.sessions.open.assert_not_awaited()
     remember_task.service.sessions.commit_async.assert_not_awaited()

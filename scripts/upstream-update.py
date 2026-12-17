@@ -539,7 +539,8 @@ def _qualify(repo, args, runner_factory=Runner, fetch=fetch_json):
                  skip=None if base_code == 0 else REASON)
         pi_changed = any(
             path.startswith(
-                ("examples/pi-coding-agent-extension/", "examples/memory-plugin-shared/")
+                ("examples/pi-coding-agent-extension/", "examples/memory-plugin-shared/",
+                 "examples/agent-hook-plugin/", "examples/skills/")
             )
             for path in changed
         )
@@ -555,6 +556,12 @@ def _qualify(repo, args, runner_factory=Runner, fetch=fetch_json):
                 ["npm", "ci", "--prefix", "examples/pi-coding-agent-extension", "--ignore-scripts"],
                 clone, skip=None if node_ok else REASON,
             )
+            # The shared host-table tests import the host file of this plugin.
+            prep, _ = run.step(
+                "dsh-install",
+                ["npm", "ci", "--prefix", "examples/dsh-memory-plugin", "--ignore-scripts"],
+                clone, skip=None if prep == 0 else REASON,
+            )
             synced, _ = run.step(
                 "pi-sync", ["node", "examples/memory-plugin-shared/sync.mjs"],
                 clone, skip=None if prep == 0 else REASON,
@@ -562,6 +569,7 @@ def _qualify(repo, args, runner_factory=Runner, fetch=fetch_json):
             for name, pattern in (
                 ("pi-tests", "examples/pi-coding-agent-extension/tests/*.test.mjs"),
                 ("shared-tests", "examples/memory-plugin-shared/*.test.mjs"),
+                ("hook-plugin-tests", "examples/agent-hook-plugin/hosts/*/*.test.mjs"),
             ):
                 files = sorted(str(p.relative_to(clone)) for p in clone.glob(pattern))
                 run.step(

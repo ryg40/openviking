@@ -4,6 +4,7 @@
 """Commit tests"""
 
 import asyncio
+import hashlib
 import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
@@ -53,7 +54,7 @@ async def _marker_exists(session, archive_uri: str, name: str) -> bool:
 class TestCommit:
     """Test commit"""
 
-    async def test_commit_completes_after_memory_parse_retries(
+    async def test_commit_fails_after_unreadable_memory_answers(
         self, session_with_messages, monkeypatch
     ):
         from openviking.session.memory.session_extract_context_provider import (
@@ -68,11 +69,81 @@ class TestCommit:
         monkeypatch.setattr(SessionExtractContextProvider, "prefetch", AsyncMock(return_value=[]))
         result = await session.commit_async()
         task = await _wait_for_task(result["task_id"])
+        assert task["status"] == "failed", task
+        assert task["error"]
+        assert await _marker_exists(session, result["archive_uri"], ".failed.json")
+        assert not await _marker_exists(session, result["archive_uri"], ".done")
+
+    async def test_unreadable_batch_keeps_the_other_batches_and_retries_alone(
+        self, session, monkeypatch
+    ):
+        facts = {
+            "editor": "I use Neovim for Go",
+            "terminal": "I use tmux on servers",
+            "shell": "I use fish at home",
+        }
+        user_id = session.ctx.user.user_id
+        unreadable = {"editor"}
+        asked = set()
+
+        async def answer(*, messages, **_):
+            prompt = "\n".join(str(message["content"]) for message in messages)
+            [topic] = [name for name, fact in facts.items() if fact in prompt]
+            asked.add(topic)
+            if topic in unreadable:
+                return "I think this is a nice preference."
+            return (
+                f"sdk.create_preferences(user={user_id!r}, topic={topic!r}, "
+                f"content={facts[topic]!r})\nsdk.commit()"
+            )
+
+        async def saved():
+            root = f"viking://user/{user_id}/memories/preferences/{user_id}"
+            return {name for name in facts if await _marker_exists(session, root, f"{name}.md")}
+
+        vlm = SimpleNamespace(model="local-test", max_tokens=4096, get_completion_async=answer)
+        compressor = session._session_compressor
+        monkeypatch.setattr(compressor.vlm_resolver, "get_vlm", AsyncMock(return_value=vlm))
+        # Apply each batch at once, with an updater that only this test uses.
+        monkeypatch.setattr(
+            "openviking.session.memory.streaming_memory_updater._streaming_memory_updater_registry",
+            {},
+        )
+        monkeypatch.setattr(
+            compressor,
+            "streaming_memory_updater_config",
+            StreamingMemoryUpdaterConfig(max_operations_per_update=1),
+        )
+        # Index workers are outside the file-only commit fixture.
+        monkeypatch.setattr(compressor, "vikingdb", None)
+        monkeypatch.setattr(
+            "openviking.utils.embedding_utils.vectorize_directory_meta", AsyncMock()
+        )
+        await session.update_config(
+            auto_commit_policy={"pending_token_threshold": 0, "message_count_threshold": 1},
+            update_auto_commit_policy=True,
+        )
+        for fact in facts.values():
+            await session.add_message_async("user", [TextPart(fact)])
+
+        commit = await session.commit_async(memory_policy={"memory_types": ["preferences"]})
+        task = await _wait_for_task(commit["task_id"])
+        assert task["status"] == "failed", task
+        assert await saved() == {"terminal", "shell"}
+
+        unreadable.clear()
+        asked.clear()
+        raw = await session._viking_fs.read_file(
+            f"{commit['archive_uri']}/messages.jsonl", ctx=session.ctx
+        )
+        retry = await session.retry_archive(
+            commit["archive_uri"].rsplit("/", 1)[-1],
+            expected_messages_sha256=hashlib.sha256(raw.encode()).hexdigest(),
+        )
+        task = await _wait_for_task(retry["task_id"])
         assert task["status"] == "completed", task
-        assert not any(task["result"]["memories_extracted"].values())
-        assert completion.await_count >= 2
-        assert await _marker_exists(session, result["archive_uri"], ".done")
-        assert not await _marker_exists(session, result["archive_uri"], ".failed.json")
+        assert await saved() == set(facts)
+        assert asked == {"editor"}
 
     async def test_failed_commit_preserves_successful_memory_writes(
         self, session_with_messages, monkeypatch

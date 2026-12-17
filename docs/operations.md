@@ -51,6 +51,9 @@ The project name is `openviking` in every checkout. Start a test in a separate c
    | `embedding.dense` | `provider`, `model`, `api_base`, `api_key` and `dimension` of your embedding endpoint. |
    | `vlm` | `provider`, `model`, `api_base` and `api_key` of your VLM (vision language model) endpoint. |
 
+   A completed extraction does not prove recall, and a small VLM can miss facts.
+   Check your model after the start: section "Check the memory extraction".
+
    `examples/ov.conf.example` is the full upstream reference with all sections, for example `rerank`, `bot` and `log`.
    Do not copy it as it is: it has trailing commas, which the server rejects as invalid JSON, and the container then restarts in a loop.
    Its `bot` section also sets `bot.gateway.token` and `bot.ov_server.api_key` to `null`, and `--with-bot` then fails.
@@ -87,6 +90,41 @@ OPENVIKING_IMAGE=openviking:local sh tests/test_compose.sh
 The test uses a random key, a free loopback port, `examples/ov.conf.quickstart`
 and the project name `openviking-compose-test` (`COMPOSE_TEST_PROJECT`).
 It removes its container, network and copy at the end.
+
+### Check the memory extraction
+
+The status `completed` of a `session_commit` task means that the extraction ended.
+It does not mean that the server stored the fact. In a test with a stub model that returned no facts, the task was `completed` and the list of memory changes was empty.
+A small model can miss facts. Do this check when you select or change the `vlm` model.
+
+Use `ov` with a user key (README, "Portable install kit and quick start").
+Run all steps in one shell, and start at step 1 for each check. `n` makes the session ID and the fact new each time: the server refuses a session ID that exists, and an old fact proves nothing about a new model.
+
+1. Save one new fact in a new session and commit it:
+
+   ```sh
+   n=$(date +%s)
+   ov session new --session-id "recall-check-$n" --no-auto-commit
+   ov session add-message "recall-check-$n" --role user --content "The delivery file of my project Cape$n is review-$n.csv."
+   ov session commit "recall-check-$n"
+   ```
+
+   For a session of a client, `ov task list --task-type session_commit` shows the task and its `archive_uri`.
+2. Repeat `ov task status <task_id>` until the status is `completed`. With the status `failed`, read `error`.
+3. Read the memory changes of the session: `ov read "<archive_uri>/memory_diff.json"`.
+   The file name `review-<n>.csv` must be in the field `after` of an entry in `operations.adds` or `operations.updates`. In `before` it proves nothing: that is the old text. Counts of 0 mean that the server stored nothing.
+4. Search for the fact without the first session:
+
+   ```sh
+   ov find "Cape$n delivery file" --context-type memory -L 2 --read-content
+   ```
+
+   `ov find` uses no session context. `--read-content` shows the full text of each result, not only a summary. The file name `review-<n>.csv` must be there. A result alone proves nothing, because a search can return unrelated entries.
+
+Then ask an agent for the fact in a new session.
+[Memory use](en/getting-started/09-memory.md) shows the full path with an agent.
+
+Not verified: this check with a real VLM. The commands ran two times in sequence against a stub model that returned the fact. Each time, step 3 listed the new fact and step 4 found it.
 
 ### A deployment by digest
 

@@ -1,113 +1,65 @@
 # Run the stack on a Mac
 
 This page builds the image and starts the stack on an Apple silicon Mac (`arm64`).
-The kit is tested with Docker on Linux; on a Mac this page uses Podman only.
+On a Mac, this page uses Colima only. Colima runs the Docker Engine in a native `arm64` Linux virtual machine (VM).
 
-Not verified: the steps on a Mac. Each step is marked.
-Tested platform: Linux `amd64`, except where a statement says otherwise.
-Not verified: an `arm64` build and an `arm64` image at run time.
-The tool statements come from the documentation and source code in the [Sources](#sources) table.
+The steps passed on 2026-12-16 with macOS 27.3 (`arm64`, 16 GB of memory), Colima 0.10.3, Docker Engine 29.5.2, Docker CLI 29.10.2, Docker Compose 5.8.1, Buildx 0.39.1 and Git 2.56.1.
+That run used `portable-v0.9.0`. A statement with "Not verified" was not part of it.
 
 ## What the repo needs
 
 | Need | Why |
 | --- | --- |
-| Podman 5 or later with `podman machine` | On Apple silicon, Podman runs containers in a native `arm64` Linux virtual machine (VM). |
-| Docker Compose v2 or later, from Homebrew `docker-compose` | It is the external provider of `podman compose`. It reads the top-level `name:` element of `compose.yaml`. |
-| File sharing for the repository and `$TMPDIR` | Compose mounts `data/`. The tests mount temporary files. |
+| Colima with the runtime `docker` | It runs the Docker Engine in the VM. Docker Desktop is not necessary. |
+| Docker CLI, Docker Compose v2 and Buildx 0.19 or later | The scripts call `docker`, `docker compose` and `docker buildx bake`. |
+| 4 CPUs and 8 GiB of VM memory for the build (recommended) | The Rust compiler alone used 3.0 GiB. With 4 GiB and no swap, the kernel stopped it and the build failed. With 4 GiB and a swap file, the build passed. Not verified: a build with 8 GiB. |
+| About 1 GiB of VM memory for the server | The server with the quick start configuration used 0.8 to 0.9 GiB. |
+| About 10 GB of free disk in the VM | A cold Docker build used 6.7 GB at its peak and 8.9 GB after two builds on Linux `amd64`. |
+| A checkout and a `TMPDIR` in your home directory | Colima shares only the home directory with the VM by default. Compose mounts `data/`; the tests mount temporary files. |
 | Git 2.24 or later | Git runs the `pre-merge-commit` hook from 2.24. `core.hooksPath` needs 2.9; the scanner needs 2.5. |
 | POSIX `sh` and `python3` | The scripts use `sh`. The verifier uses the Python standard library and Python 3.8 syntax. |
 | Node 24 or later | Hard requirement of the kit, including the Pi extension and its tests ([testing.md](testing.md)). |
-| Docker CLI, connected to the Podman socket | The image test, the Compose test and the scanner mode `image` call `docker` directly. This installs no second container runtime. |
-| 4 CPUs and 8 GiB of VM memory | Allocate these resources for the Rust and Python build stages. Not verified: this allocation on a Mac. |
-| About 10 GB of free disk in the VM | A cold Docker build used 6.7 GB at its peak and 8.9 GB after two builds on Linux `amd64`. |
 
-The Linux checks used Git 2.39.5 and Docker Compose 5.5.0.
-Not verified: the minimum versions or the oldest Compose version that works with this kit.
-Check the installed versions with `git --version`, `podman version`, `podman compose version` and `node --version`.
+Not verified: the minimum versions.
+Check the installed versions with `git --version`, `colima version`, `docker compose version`, `docker buildx version` and `node --version`.
 
 The Rust, Node and Python base image pins are multi-platform index digests with an `arm64` variant.
 The `Dockerfile` also has the uv wheel hashes for `aarch64`.
 The scanner is the Betterleaks binary ([secret handling](secret-handling.md#scanner)); its release has an archive for macOS `arm64`.
 Not verified: the scanner on a Mac.
 
-`scripts/build.sh` and `scripts/scan.sh` use POSIX `sh` with GNU and BSD tools.
-Not verified: these scripts with the BSD tools of macOS.
-
 ## Container runtime
-
-Podman is the recommended replacement for Docker Desktop.
-`podman build` uses Buildah, not BuildKit.
-The [Podman build path](image.md#build-with-podman) supports `gateway` and `smoke` without `docker buildx bake`.
 
 ### Packages
 
-Each formula below has at least one macOS `arm64_*` bottle in the Homebrew API field `bottle.stable.files`.
-A bottle is a pre-built package. Its macOS version must match a supported bottle target.
-Not verified: installation of these packages on a Mac.
+Each formula below has a macOS `arm64` bottle. A bottle is a pre-built package.
 
-| Formula | Purpose | arm64 bottle |
-| --- | --- | --- |
-| `podman` | Container runtime, native Linux VM and image builder | yes |
-| `docker-compose` | Docker Compose provider for `podman compose` | yes |
-| `node@24` | Node 24 for the kit, the Pi extension and its tests | yes |
-| `docker` | Docker CLI for the unchanged tests and the scanner mode `image`, against the Podman socket | yes |
+| Formula | Purpose |
+| --- | --- |
+| `colima` | The VM with the Docker Engine |
+| `docker` | Docker CLI only; it contains no engine |
+| `docker-compose` | The plugin for `docker compose` |
+| `docker-buildx` | The plugin for `docker buildx bake` |
+| `node@24` | Node 24 for the kit, the Pi extension and its tests |
 
-### Install and start Podman
+### Install and start Colima
 
-1. Install the runtime and the Compose provider. Not verified on a Mac.
+1. Install the packages. Not verified: this command on a clean Mac; the test Mac had these packages.
 
    ```sh
-   brew install podman docker-compose
+   brew install colima docker docker-compose docker-buildx
    ```
 
-2. Install Node and the Docker CLI. Not verified on a Mac.
+2. Install Node 24 or later, if `node --version` shows an older version or none. Not verified: this formula; the test Mac had Node 24 from `nvm`.
 
    ```sh
-   brew install node@24 docker
+   brew install node@24
    export PATH="$(brew --prefix node@24)/bin:$PATH"
    ```
 
-   The Docker formula supplies the CLI only. Podman remains the container runtime.
    The shell of macOS is `zsh`. Put each `export` line of this page into `~/.zshrc`, so that each new terminal has it.
    Do not use `~/.bashrc` or `~/.bash_profile` on a Mac.
-3. Create the VM. Not verified on a Mac.
-
-   ```sh
-   podman machine init --cpus 4 --memory 8192 --disk-size 50
-   ```
-
-   `--memory` uses MiB; 8192 MiB is 8 GiB. `--disk-size` uses GiB.
-   The Podman v5.6.2 source defaults to half the host's logical CPUs, with a minimum of one CPU.
-   Its other defaults are 2048 MiB of memory and a 100 GiB disk.
-   The Podman configuration file can override those defaults.
-   This example allocates 4 CPUs, 8 GiB of memory and a 50 GiB disk.
-   Keep about 10 GB free inside the VM for the build.
-4. Start the VM. Not verified on a Mac.
-
-   ```sh
-   podman machine start
-   ```
-
-5. Select and check the Compose provider. Not verified on a Mac.
-
-   ```sh
-   export PODMAN_COMPOSE_PROVIDER="$(brew --prefix)/bin/docker-compose"
-   podman compose version
-   ```
-
-   Podman passes the arguments to this provider and sets its connection to the Podman socket.
-   No `DOCKER_HOST` setting is needed for `podman compose` itself.
-6. Connect the Docker CLI for the unchanged tests and the scanner mode `image`. Not verified on a Mac.
-
-   ```sh
-   export DOCKER_HOST="unix://$(podman machine inspect --format '{{.ConnectionInfo.PodmanSocket.Path}}')"
-   ```
-
-   This selects the Docker-compatible API of the same Podman VM.
-   The `podman machine start` documentation also prints this socket address and a `DOCKER_HOST` example.
-   Add this line to `~/.zshrc` too; the socket path stays the same after a restart of the VM. Not verified: the path after a restart.
-7. Configure the Compose plugin for `docker compose` in the Compose test. Not verified on a Mac.
+3. Tell the Docker CLI where Homebrew puts the plugins.
    Add `cliPluginsExtraDirs` to `~/.docker/config.json`; keep the other keys.
 
    ```json
@@ -117,50 +69,46 @@ Not verified: installation of these packages on a Mac.
    ```
 
    `/opt/homebrew` is the normal Homebrew prefix on Apple silicon. `brew --prefix` prints the installed prefix.
-8. Keep the checkout and temporary files in shared paths. Not verified on a Mac.
-   The macOS source defaults share `/Users`, `/private` and `/var/folders` at the same paths in the VM.
-   These shares cover the normal home directory and macOS `$TMPDIR`.
-   The manual describes configurable mounts; the macOS source defines these platform-specific defaults.
-   For a checkout elsewhere, add `--volume <host path>:<same VM path>` to `podman machine init`.
+4. Start the VM with enough memory for the build. Not verified: this command; the test Mac had a VM with 4 GiB.
 
-### Repository commands
+   ```sh
+   colima start --cpus 4 --memory 8 --disk 50
+   ```
 
-| Linux command | Mac command |
-| --- | --- |
-| `docker compose ...` | `podman compose ...`, with the same arguments |
-| `sh scripts/build.sh gateway` | `BUILD_ENGINE=podman sh scripts/build.sh gateway` |
-| `sh scripts/build.sh smoke` | `BUILD_ENGINE=podman sh scripts/build.sh smoke` |
-| `python3 scripts/verify.py <URL>` | Unchanged |
+   `--memory` and `--disk` use GiB. The defaults are 2 CPUs, 2 GiB of memory and a 100 GiB disk.
+   Colima makes its Docker context `colima` the active one. `docker context show` prints the name.
 
-The following scripts stay unchanged. Run them with the Docker CLI and `DOCKER_HOST` from the runtime steps.
+   Warning: a change of the memory needs a restart of Colima, which stops each container in that profile.
+5. Check the engine.
 
-| Script | Direct Docker calls | Podman status |
-| --- | --- | --- |
-| `tests/test_image.sh` | Image inspection, container start, execution, logs and removal | Passed on Linux `amd64` with Podman 5.8.7 and the Docker CLI against its socket. Not verified on a Mac. |
-| `tests/test_compose.sh` | `docker compose`, image and health inspection, ports and cleanup | Not verified with Podman. It needs the Docker CLI, the Compose plugin and the Podman socket. |
-| `scripts/scan.sh` | Only in the mode `image`: image inspection, export and save | Not verified with Podman. The other modes use no container. |
+   ```sh
+   docker version
+   docker compose version
+   docker buildx version
+   ```
 
-For the scanner's `image` mode, the script uses `docker export` or `docker save`. Not verified with Podman: either method.
+### Directories that the VM shares
 
-The Docker Compose documentation defines `pull_policy: never` and the `healthcheck` fields of `compose.yaml`.
-`never` uses the local image and fails if it is absent.
-The health check runs `openviking-entrypoint --healthcheck` with the configured interval, timeout, retries and startup grace period.
-On Linux `amd64` with Podman 5.8.7, `never` refused an absent image.
-In the same run, the container received the health check settings of `compose.yaml`.
-Not verified: an automatic health check run with Podman, and both features on a Mac. The Docker Compose documentation does not establish that compatibility.
-Keep both settings; do not remove them to bypass a failing test.
+Colima shares only your home directory by default.
+With another path, a bind mount gives an empty directory in the container, and Docker shows no error.
+This has two results:
+
+- Put the checkout in your home directory. For another place, give `colima start` the option `--mount <path>:w`. Not verified: this option.
+- The macOS default of `$TMPDIR` is below `/var/folders`, which the VM does not see. Set `TMPDIR` for the two container tests (step 7).
 
 ## Steps
 
-1. Get the source. Not verified on a Mac.
+The commands are the same as on Linux ([README](../README.md#portable-install-kit-and-quick-start)).
+
+1. Get the source.
 
    ```sh
    git clone <url of the Git server> openviking
    cd openviking
    ```
 
-   With a bundle of `portable`, use `git clone -b portable openviking-portable.bundle openviking`.
-2. Create `upstream` and fetch the upstream tag of `scripts/upstream-base`. Not verified on a Mac.
+   With a bundle of `portable`, use `git clone -b portable openviking-portable.bundle openviking`. Not verified on a Mac: the bundle.
+2. Create `upstream` and fetch the upstream tag of `scripts/upstream-base`. An install alone does not need this step. Not verified on a Mac: the fetch.
 
    ```sh
    sh scripts/setup-remotes.sh
@@ -170,56 +118,67 @@ Keep both settings; do not remove them to bypass a failing test.
    A clone does not copy the remote configuration.
    On `portable`, no upstream tag is an ancestor; `scripts/build.sh` then reads the `tag` line of `scripts/upstream-base`.
    `OPENVIKING_VERSION` is an optional override ([image.md](image.md#version)).
-3. Create `.env` and the server configuration. Not verified on a Mac.
+3. Create `.env` and the server configuration.
 
    ```sh
    cp .env.example .env
    openssl rand -hex 32
    ```
 
-   Put the output into `OPENVIKING_ROOT_API_KEY` in `.env`.
-   Put the server configuration into `data/ov.conf`; [host-configuration.md](host-configuration.md) lists the other settings.
-
-   Warning: `.env` and `data/ov.conf` hold keys. Do not commit them or print them in a shared log.
-4. Build the image. Not verified on a Mac.
-   The build uses native `linux/arm64`, tags `openviking:local`, then runs two checks without network.
+   Put the output into `OPENVIKING_ROOT_API_KEY` in `.env`. Then create `data/ov.conf` from the quick start file:
 
    ```sh
-   BUILD_ENGINE=podman sh scripts/build.sh gateway
+   mkdir -p data
+   sed "s/REPLACE_WITH_OPENVIKING_ROOT_API_KEY/$(sed -n 's/^OPENVIKING_ROOT_API_KEY=//p' .env)/" examples/ov.conf.quickstart > data/ov.conf
+   chmod 600 .env data/ov.conf
+   ```
+
+   The quick start file has placeholder model endpoints. Set real ones before you add content ([operations](operations.md#a-new-clone)).
+   [host-configuration.md](host-configuration.md) lists the other settings.
+
+   Warning: `.env` and `data/ov.conf` hold keys. Do not commit them or print them in a shared log.
+4. Build the image.
+   The build uses native `linux/arm64` and tags `openviking:local`.
+
+   ```sh
+   sh scripts/build.sh gateway
    ```
 
    Without `SOURCE_URL`, `org.opencontainers.image.source` names upstream ([image.md](image.md#variables)).
-   The Podman path of `scripts/build.sh` passed on Linux `amd64` with Podman 5.8.7; this is not a Mac result.
-5. Check the configuration and start. Not verified on a Mac.
+   `caffeinate -i sh scripts/build.sh gateway` keeps the Mac awake during the build.
+   With 4 GiB of VM memory, use [the build with a swap file](#a-build-with-4-gib-of-vm-memory) in place of this command.
+5. Check the configuration and start.
+
+   Warning: the Compose project name is `openviking` in every checkout. If a stack with this name exists, `docker compose up -d` replaces its container, also from another checkout.
+   This page describes one stack on the Mac. To try an image beside an existing stack, go to step 7: its tests use their own project, port and data.
 
    ```sh
-   podman compose config --quiet
-   podman compose up -d
+   docker compose config --quiet
+   docker compose up -d
    ```
 
-   Warning: starting this project in a checkout with live `data/` can replace its container. Test in a separate copy.
-6. Check the server. Not verified on a Mac.
+6. Wait until this command shows the service as `healthy`. See [the startup check](operations.md#start) for the conditions.
 
    ```sh
-   podman compose ps
+   docker compose ps
+   ```
+
+   Then check the server:
+
+   ```sh
    python3 scripts/verify.py http://127.0.0.1:1933
    ```
 
-   The Python verifier is unchanged. A successful health check can mark the container healthy during the 60 s startup grace period.
-   An isolated Linux Docker test first passed at 10.2 s; this is not a Mac timing guarantee.
-   On Linux `amd64`, Podman 5.8.7 with Docker Compose 5.5.1 passed steps 5 and 6 and `podman compose down`; this is not a Mac result.
-   See [the startup check](operations.md#start) for the conditions.
-7. Run the supported build checks and the unchanged tests. Not verified on a Mac.
+7. Run the container tests with a `TMPDIR` that the VM shares.
 
    ```sh
-   BUILD_ENGINE=podman sh scripts/build.sh smoke
-   sh tests/test_image.sh openviking:local
-   OPENVIKING_IMAGE=openviking:local sh tests/test_compose.sh
+   mkdir -p .local/tmp
+   TMPDIR="$PWD/.local/tmp" sh tests/test_image.sh openviking:local
+   TMPDIR="$PWD/.local/tmp" OPENVIKING_IMAGE=openviking:local sh tests/test_compose.sh
    ```
 
-   `smoke` reuses the image if it exists; otherwise it builds first.
-   The two test scripts use the Docker CLI against the Podman socket, not a Docker Engine.
-   The build target `test` needs BuildKit and runs on Linux; [testing.md](testing.md) lists the other tests.
+   Without this `TMPDIR`, each test stops at once and tells you that the engine does not see the files.
+   Not verified on a Mac: the build target `test`. [testing.md](testing.md) lists the other tests.
 8. Run the scan. Not verified on a Mac.
 
    ```sh
@@ -229,7 +188,7 @@ Keep both settings; do not remove them to bypass a failing test.
 
    The scan uses no container. [secret-handling.md](secret-handling.md#scanner) gives the install steps of the binary.
    Exit code 0 means no finding. [secret-handling.md](secret-handling.md) describes the modes and levels.
-9. Run the public check before a commit or release. Not verified on a Mac.
+9. Run the public check before a commit or release.
 
    ```sh
    sh scripts/public-check.sh
@@ -238,50 +197,63 @@ Keep both settings; do not remove them to bypass a failing test.
    Exit code 0 means no finding; [public-check.md](public-check.md) describes the rules and other exit codes.
    The check needs Git, POSIX `sh` and Python 3. It uses no network or container.
 
-To stop the stack:
-
-Not verified on a Mac.
+To stop the stack and keep the container:
 
 ```sh
-podman compose down
+docker compose stop
 ```
 
-The state stays in `data/`. Compose uses no named volume.
+`docker compose down` also removes the container. The state stays in `data/`. Compose uses no named volume.
+
+Colima does not start again after a restart of the Mac, unless you set this up. Not verified: the start of the stack after a restart of the Mac.
+
+## A build with 4 GiB of VM memory
+
+Without swap, this build stops with `cannot allocate memory`.
+Use this block when you cannot restart Colima with more memory. Run it in the root of the clone, in place of the command of step 4.
+It makes a temporary swap file of 6 GiB in the VM, builds, and then removes the file, also after a failed build.
+
+```sh
+(
+  set -e
+  swap=$(colima ssh -- sudo mktemp /var/openviking-swap.XXXXXX)
+  trap '
+    rc=$?
+    colima ssh -- sudo sh -c "if grep -q \"^$swap \" /proc/swaps; then swapoff $swap || exit 1; fi; rm -f $swap" || {
+      echo "error: $swap is still in the VM" >&2
+      [ "$rc" -ne 0 ] || rc=1
+    }
+    exit "$rc"
+  ' EXIT
+  colima ssh -- sudo sh -c "fallocate -l 6G $swap && mkswap $swap && swapon $swap"
+  sh scripts/build.sh gateway
+)
+```
+
+The block ends with the exit code of the build. If only the removal of the swap file fails, it ends with 1 and names the file.
+A restart of Colima turns the swap off; then remove the file with `colima ssh -- sudo rm <file>`.
+On the test Mac, the same swap commands were run one by one, and the build passed in about 7 minutes with the caches of the failed build.
+Not verified on a Mac: this block as a whole, and the time of a first build.
+For another Colima profile, add `-p <profile>` to each `colima ssh`, and set `DOCKER_CONTEXT=colima-<profile>`.
 
 ## Release build
 
-The `release` target needs BuildKit (`docker buildx bake`), which Podman does not provide.
-`BUILD_ENGINE=podman` refuses `test` and `release`.
 The release build is a Linux task of the continuous integration (CI) runner ([ci.md](ci.md)).
 It builds `linux/amd64` and `linux/arm64` with the default Docker engine ([image.md](image.md#build)).
-Not verified: a Podman release build; this path is not supported.
+Not verified: a release build on a Mac.
 
 ## Registry mirror and TLS inspection
 
 `REGISTRY_PREFIX` selects a mirror for the base images ([image.md](image.md#network-endpoints-of-the-build)).
-The Podman path passes it and the six base image variables as build arguments.
-Buildah ignores the `# syntax=` directive, so `BUILDKIT_SYNTAX` does not select a Podman frontend.
-The script does not pass `npm_config_registry`, `PIP_INDEX_URL` or `UV_DEFAULT_INDEX`.
-Not verified: a Podman build through a mirror.
-
 A network with TLS inspection needs its certificate authority (CA) in the VM and in each build stage that downloads.
 The image build has no private CA support yet ([image.md](image.md#open-points)).
-Not verified: private registry certificates or TLS inspection with this kit and Podman.
+Not verified: a build through a mirror, private registry certificates or TLS inspection with this kit on a Mac.
 
 ## Sources
 
 | Statement | Source and version |
 | --- | --- |
-| Linux VM, init options and units | [Podman machine](https://docs.podman.io/en/v5.6.2/markdown/podman-machine.1.html) and [machine init](https://docs.podman.io/en/v5.6.2/markdown/podman-machine-init.1.html), Podman v5.6.2 |
-| Native `arm64` VM image on Apple silicon | [VM image selection](https://github.com/podman-container-tools/podman/blob/v5.6.2/pkg/machine/ocipull/ociartifact.go), Podman v5.6.2: host `arm64` selects `aarch64`; VM OS is Linux |
-| Default CPUs, memory and disk | [`defaultMachineConfig()`](https://github.com/podman-container-tools/podman/blob/v5.6.2/vendor/github.com/containers/common/pkg/config/default.go) and [init option defaults](https://github.com/podman-container-tools/podman/blob/v5.6.2/cmd/podman/machine/init.go), Podman v5.6.2 |
-| macOS shares and provider search paths | [`default_darwin.go`](https://github.com/podman-container-tools/podman/blob/v5.6.2/vendor/github.com/containers/common/pkg/config/default_darwin.go), Podman v5.6.2 |
-| Compose provider, socket environment and argument forwarding | [Podman compose](https://docs.podman.io/en/v5.6.2/markdown/podman-compose.1.html), Podman v5.6.2 |
-| Docker-compatible socket and `DOCKER_HOST` | [Machine start](https://docs.podman.io/en/v5.6.2/markdown/podman-machine-start.1.html), [machine inspect](https://docs.podman.io/en/v5.6.2/markdown/podman-machine-inspect.1.html), [`ConnectionConfig`](https://github.com/podman-container-tools/podman/blob/v5.6.2/pkg/machine/config.go) and [`VMFile.Path`](https://github.com/podman-container-tools/podman/blob/v5.6.2/pkg/machine/define/vmfile.go), Podman v5.6.2 |
-| Buildah builder, native platform and `.dockerignore` | [Podman build](https://docs.podman.io/en/v5.6.2/markdown/podman-build.1.html), Podman v5.6.2 |
-| Cache mounts and `id` since Buildah 1.24.0 | [Release announcement](https://buildah.io/releases/2022/01/26/Buildah-version-v1.24.0.html) and [mount options](https://github.com/podman-container-tools/buildah/blob/v1.24.0/docs/buildah-run.1.md), Buildah v1.24.0 |
-| `# syntax=` is ignored; automatic `TARGETPLATFORM` | [`parser.go`](https://github.com/podman-container-tools/podman/blob/v5.6.2/vendor/github.com/openshift/imagebuilder/dockerfile/parser/parser.go), [`builder.go`](https://github.com/podman-container-tools/podman/blob/v5.6.2/vendor/github.com/openshift/imagebuilder/builder.go) and [`dispatchers.go`](https://github.com/podman-container-tools/podman/blob/v5.6.2/vendor/github.com/openshift/imagebuilder/dispatchers.go), Podman's vendored image builder at v5.6.2 |
-| `pull_policy: never` and `healthcheck`; not Podman socket compatibility | [Docker Compose services reference](https://docs.docker.com/reference/compose-file/services/), page version 2026-08-16 |
-| macOS `arm64_*` bottles and Compose plugin caveat | Homebrew API: [podman](https://formulae.brew.sh/api/formula/podman.json) 6.1.3, [docker-compose](https://formulae.brew.sh/api/formula/docker-compose.json) 5.6.0, [node@24](https://formulae.brew.sh/api/formula/node@24.json) 24.21.0, [docker](https://formulae.brew.sh/api/formula/docker.json) 29.8.2; `bottle.stable.files` and `caveats` |
-
-Not verified: these source instructions with this repository on a Mac.
+| Build, start, health, memory, test and `TMPDIR` results | The run of 2026-12-16 with the versions at the start of this page |
+| Colima options, units and defaults | `colima start --help`, Colima 0.10.3 |
+| Default share of the home directory only | The mounts in a VM of Colima 0.10.3 with `mounts: []` in its configuration |
+| macOS `arm64` bottles | `brew info --json=v2` for `colima` 0.10.3, `docker` 29.10.2, `docker-compose` 5.8.1 and `docker-buildx` 0.39.1 |

@@ -2,7 +2,7 @@
 type: "Installation Explainer"
 title: "OpenViking install explainer"
 description: "Each command of the portable install of OpenViking: what it does, and which files, Git refs and container objects it touches."
-tags: [install, docker, podman, compose, portable]
+tags: [install, docker, colima, compose, portable]
 ---
 # OpenViking install explainer
 
@@ -57,6 +57,7 @@ The install kit makes no named Docker volume and writes no file in your home dir
 | Upstream tag | The ref `refs/upstream/tags/<tag>` and its objects in `.git/` | Step 3 | The history of one upstream release. |
 | `.env` | The root of the clone | Steps 4 and 5 | The values of this machine for Docker Compose. It holds the root API key. Git ignores it. |
 | `data/ov.conf` | `data/` in the clone | Step 6 | The server configuration. It holds the root API key. Git ignores `data/`. |
+| `data/alice.ovcli.conf` | `data/` in the clone | [Make a user key](#make-a-user-key), optional | A client configuration. It holds a user key. Git ignores `data/`. |
 | Image `openviking:local` | The local Docker | Step 7 | The OpenViking image, built from the clone. |
 | Build cache | The Buildx builder | Step 7 | The base image layers, the build layers and the cache mounts. |
 | Container `openviking-openviking-1` | The local Docker, Compose project `openviking` | Step 9 | The running service. |
@@ -179,7 +180,7 @@ node --version
 The build needs network access to Docker Hub, the Debian package servers, the npm registry, PyPI and crates.io.
 It also needs disk space for the builder. [Image build](docs/image.md) gives the endpoints, the build times and the disk use.
 
-[Mac specifics](#mac-specifics) lists the differences for the Podman install on an Apple silicon Mac.
+[Mac specifics](#mac-specifics) lists the differences for the Colima install on an Apple silicon Mac.
 
 ## Steps
 
@@ -398,7 +399,7 @@ The inner `sed` prints the key of `.env`. The outer `sed` puts it in place of th
 sh scripts/build.sh gateway
 ```
 
-On a Mac, use `BUILD_ENGINE=podman sh scripts/build.sh gateway` ([Mac specifics](#mac-specifics)).
+On a Mac, the command is the same. Give the virtual machine 8 GiB of memory ([Mac specifics](#mac-specifics)).
 
 The script builds the OpenViking image from the source tree of the clone.
 It loads the image into the local Docker with the tag `openviking:local`.
@@ -758,6 +759,44 @@ Other facts of the scan:
 
 ## Optional steps
 
+### Make a user key
+
+Do this after step 11, before you connect Pi or another client.
+The root API key gets status 403 on `/mcp`, so a client needs a user key.
+
+```sh
+(umask 077; set -C; {
+  sed -n 's/^OPENVIKING_ROOT_API_KEY=/X-API-Key: /p' .env |
+    curl -fsS -H @- -H 'Content-Type: application/json' -d '{"user_id":"alice"}' \
+      http://127.0.0.1:1933/api/v1/admin/accounts/default/users |
+    python3 -c 'import json, sys; print(json.dumps({"url": "http://127.0.0.1:1933", "api_key": json.load(sys.stdin)["result"]["user_key"]}))'
+} > data/alice.ovcli.conf)
+docker compose exec -e OPENVIKING_LANG=en -e OPENVIKING_CLI_CONFIG_FILE=/app/.openviking/alice.ovcli.conf openviking ov health
+```
+
+The first command registers the user `alice` in the account `default` and writes a client configuration with the new key.
+The second command calls the server with that key.
+If you changed `OPENVIKING_PORT`, use that port in the request URL, but keep `1933` in the `url` value: the second command runs in the container.
+
+Expected result: the first command prints nothing. The second command shows the account `default`, the user `alice` and the role `user`.
+
+Warning: `data/alice.ovcli.conf` holds the user key. Do not commit it and do not print it.
+
+<details>
+<summary>Details: each part of the commands</summary>
+
+- `umask 077` gives the new file the mode 0600. `set -C` refuses to replace an existing file. The parentheses limit both to this command.
+- `sed` reads the root API key from `.env` and writes it as a request header. `curl -H @-` reads the header from the pipe, so the key is not in the arguments of a process.
+- `POST /api/v1/admin/accounts/default/users` registers the user. The role is `user` when the request names none. The answer holds the key in `result.user_key`.
+- `python3` writes `url` and `api_key` as JSON. The server makes the account `default` when it starts on an empty `data/`.
+- `OPENVIKING_CLI_CONFIG_FILE` selects the file for this one call of `ov`. `OPENVIKING_LANG` answers the language question of `ov`.
+- Do not name the file `data/ovcli.conf`. VikingBot reads that file.
+- When the request fails, `curl` prints the error, `python3` prints a traceback, and an empty file stays. Remove the empty file before you try again. Status 409 means that the user exists. For a lost key, `POST /api/v1/admin/accounts/default/users/alice/key` with the body `{}` makes a new one.
+- On the client, put `url` and `api_key` into `~/.openviking/ovcli.conf`. Use a URL that the client can reach.
+- [Authentication](docs/en/getting-started/17-authentication.md) shows a separate account with an administrator and more users.
+
+</details>
+
 ### Set real embedding and VLM endpoints
 
 The server needs two model services before it can index and search content.
@@ -891,23 +930,18 @@ Warning: `docker buildx prune` removes the unused build cache of each project on
 
 ## Mac specifics
 
-Not verified: these steps on a Mac. [Mac](docs/mac.md) has the full steps and the sources.
-The steps are the same as on Linux. The table gives the differences.
+[Mac](docs/mac.md) has the full steps, the tested versions and the open points.
+The commands are the same as on Linux. The table gives the differences.
 
 | Step | Difference on a Mac |
 | --- | --- |
-| Prerequisites | Use an Apple silicon Mac (`arm64`) with Podman 5 or later. Docker Compose v2 or later supplies the provider. Podman is the only runtime of [Mac](docs/mac.md). Homebrew formulas `podman`, `docker-compose`, `node@24` and `docker` each have an `arm64` bottle. A bottle is a pre-built package. The Docker formula supplies the command-line client (CLI) only. Put `$(brew --prefix node@24)/bin` first on `PATH`. The shell of macOS is `zsh`: keep each `export` line in `~/.zshrc`, not in a bash file. Not verified: installation of these packages on a Mac. |
-| Prerequisites | Create the virtual machine (VM) with `podman machine init --cpus 4 --memory 8192 --disk-size 50`. Start it with `podman machine start`. The example allocates 4 CPUs, 8 GiB of memory and a 50 GiB disk. Not verified: this allocation and these commands on a Mac. |
-| Prerequisites | Set `PODMAN_COMPOSE_PROVIDER` to `$(brew --prefix)/bin/docker-compose`. Podman passes the Compose arguments and selects its socket for the provider. `podman compose` needs no `DOCKER_HOST` setting. Set `DOCKER_HOST` to the Podman socket for the scripts that call `docker`. [Mac](docs/mac.md#install-and-start-podman) gives the socket command and the Docker Compose plugin setting. Not verified: these settings on a Mac. |
-| 1 | Keep the checkout and `$TMPDIR` in shared paths. The Podman macOS defaults share `/Users`, `/private` and `/var/folders` at the same paths in the VM. Not verified: these shares on a Mac. |
-| 7 | Build with `BUILD_ENGINE=podman sh scripts/build.sh gateway`. The build uses native `linux/arm64`. The `test` and `release` targets need BuildKit and run on Linux. `BUILD_ENGINE=podman` refuses both targets. The Podman path passed on Linux `amd64` with Podman 5.8.7; this is not a Mac result. Not verified: an `arm64` build, the `arm64` image at run time or the scripts with macOS BSD tools. |
-| 8 to 10 | Use `podman compose config --quiet`, `podman compose up -d` and `podman compose ps`, with the same arguments. Keep `pull_policy: never` and the health check of `compose.yaml`. These commands and `pull_policy: never` passed on Linux `amd64` with Podman 5.8.7. Not verified: an automatic health check run with Podman, or these commands on a Mac. |
-| 12 | Run `sh tests/test_image.sh openviking:local` with the Docker CLI against the Podman socket. `tests/test_compose.sh` also needs the Docker Compose plugin. `tests/test_image.sh` passed on Linux `amd64` with Podman 5.8.7. Not verified: `tests/test_compose.sh` with Podman, or either test on a Mac. |
-| 13 and 14 | Install the macOS archive of Betterleaks ([Mac](docs/mac.md) gives the source). The scan of step 14 uses no container. Not verified: the scan on a Mac. |
-
-A successful health check can mark the container healthy during the 60 s startup grace period.
-An isolated Linux Docker test first passed at 10.2 s; this is not a Mac timing guarantee.
-Not verified: the health check timing on a Mac.
+| Prerequisites | Use an Apple silicon Mac (`arm64`) with Colima, the only runtime of [Mac](docs/mac.md). Colima runs the Docker Engine in a Linux virtual machine (VM). Install the Homebrew formulas `colima`, `docker`, `docker-compose` and `docker-buildx`. The Docker formula supplies the command-line client (CLI) only. The kit needs Node 24 or later. The shell of macOS is `zsh`: keep each `export` line in `~/.zshrc`, not in a bash file. |
+| Prerequisites | Add the plugin directory of Homebrew to `cliPluginsExtraDirs` in `~/.docker/config.json`. [Mac](docs/mac.md#install-and-start-colima) gives the value. |
+| Prerequisites | Start the VM with `colima start --cpus 4 --memory 8 --disk 50`. A build in a VM with 4 GiB failed, because the Rust compiler alone used 3.0 GiB. [Mac](docs/mac.md#a-build-with-4-gib-of-vm-memory) gives a way to build with 4 GiB. |
+| 1 | Keep the checkout in your home directory. Colima shares only this directory with the VM by default. |
+| 7 | The build uses native `linux/arm64`. Use `caffeinate -i` before the command, so that the Mac does not sleep during the build. |
+| 12 | Set `TMPDIR` to a directory below your home directory for `tests/test_image.sh` and `tests/test_compose.sh`. The VM does not see the macOS default below `/var/folders`. |
+| 13 and 14 | Install the macOS archive of Betterleaks ([secret handling](docs/secret-handling.md#scanner) gives the source). The scan of step 14 uses no container. Not verified: the scan on a Mac. |
 
 ## Reference
 
@@ -1041,7 +1075,7 @@ The container (`Dockerfile` and `deploy/docker/openviking-entrypoint.sh`):
 | `RELEASE_IMAGE` | `openviking` | The name of the image that `release --push` pushes. |
 | `RELEASE_PLATFORMS` | `linux/amd64,linux/arm64` | The platforms of the target `release`. |
 | `BUILDX_BUILDER` | Not set: the current builder | The Buildx builder. Docker Buildx reads this variable. |
-| `BUILD_ENGINE` | `docker` | The build engine of `scripts/build.sh`. The value `podman` builds `gateway` and `smoke` with Podman ([Mac](docs/mac.md)). |
+| `BUILD_ENGINE` | `docker` | The build engine of `scripts/build.sh`. The value `podman` builds `gateway` and `smoke` with Podman ([image build](docs/image.md#build-with-podman)). |
 
 `scripts/build.sh` always sets `UPSTREAM_VERSION`, `RELEASE_OCI` and `RELEASE_PUSH` itself. A value from the environment has no effect.
 

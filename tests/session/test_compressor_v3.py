@@ -432,7 +432,7 @@ async def test_v3_initializes_only_allowed_memory_files(monkeypatch):
 
     class DummyOrchestrator:
         async def run(self):
-            return None, []
+            return ResolvedOperations(upsert_operations=[], delete_file_contents=[], errors=[]), []
 
     monkeypatch.setattr(
         "openviking.session.compressor_v3.get_viking_fs",

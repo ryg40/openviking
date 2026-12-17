@@ -27,6 +27,7 @@ _METADATA_ADDRESSES = {
     ipaddress.IPv4Address(0x646464C8),
     ipaddress.IPv6Address(0xFD000EC2000000000000000000000254),
 }
+_DNS64_WELL_KNOWN_PREFIX = ipaddress.ip_network("64:ff9b::/96")
 
 
 def _get_allowed_code_hosting_domains() -> set[str]:
@@ -94,6 +95,18 @@ def _resolve_host_addresses(host: str) -> set[str]:
     return addresses
 
 
+def _effective_address_for_policy(address: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address:
+    """Return the address that must satisfy the remote-target policy."""
+    ip = ipaddress.ip_address(address)
+    if not isinstance(ip, ipaddress.IPv6Address):
+        return ip
+    if ip.ipv4_mapped is not None:
+        return ip.ipv4_mapped
+    if ip in _DNS64_WELL_KNOWN_PREFIX:
+        return ipaddress.IPv4Address(ip.packed[-4:])
+    return ip
+
+
 def ensure_public_remote_target(source: str) -> None:
     """Reject unsafe destinations, including on configured code hosts.
 
@@ -124,9 +137,7 @@ def ensure_public_remote_target(source: str) -> None:
         _normalize_host(d) for d in _get_allowed_code_hosting_domains()
     }
     for address in sorted(resolved_addresses):
-        ip = ipaddress.ip_address(address)
-        if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
-            ip = ip.ipv4_mapped
+        ip = _effective_address_for_policy(address)
         if (
             ip.is_loopback
             or ip.is_link_local

@@ -93,6 +93,11 @@ mkdir -p "$dir/scripts" "$dir/data"
 cp "$source_dir/compose.yaml" "$dir/compose.yaml"
 cp "$source_dir/scripts/verify.py" "$dir/scripts/verify.py"
 chmod 755 "$dir/data"
+# An engine in a virtual machine (Colima on a Mac) mounts an empty directory
+# when the VM does not share the host path. Stop here, not after the timeout.
+docker run --rm --network none -v "$dir:/copy:ro" --entrypoint test "$image" \
+    -f /copy/compose.yaml ||
+    die "the container engine does not see the files of $dir; set TMPDIR or COMPOSE_TEST_DIR to a directory that it shares (docs/mac.md)"
 
 port=$(python3 -c '
 import socket

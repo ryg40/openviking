@@ -100,6 +100,44 @@ def test_codex_text_completion_uses_responses_api(mock_resolve, mock_openai_clas
 
 @patch("openviking.models.vlm.backends.codex_vlm.openai.OpenAI")
 @patch("openviking.models.vlm.backends.codex_vlm.resolve_codex_runtime_credentials")
+def test_codex_reports_cached_tokens_and_repeats_the_cache_key(mock_resolve, mock_openai_class):
+    mock_resolve.return_value = {
+        "api_key": "oauth-token",
+        "base_url": "https://chatgpt.com/backend-api/codex",
+    }
+    final_response = _build_final_response("ok")
+    final_response.usage.input_tokens_details = SimpleNamespace(cached_tokens=8)
+    final_response.usage.output_tokens_details = SimpleNamespace(reasoning_tokens=3)
+    client = MagicMock()
+    client.responses.create.side_effect = lambda **_: _MockResponsesStream(final_response)
+    mock_openai_class.return_value = client
+    vlm = CodexVLM({"provider": "openai-codex", "model": "gpt-5.3-codex"})
+
+    def request(instructions, text):
+        vlm.get_completion(
+            messages=[
+                {"role": "system", "content": instructions},
+                {"role": "user", "content": text},
+            ]
+        )
+        kwargs = client.responses.create.call_args.kwargs
+        key = kwargs["prompt_cache_key"]
+        assert kwargs["extra_headers"]["session-id"] == key
+        assert kwargs["extra_headers"]["x-client-request-id"] == key
+        return key
+
+    with patch.object(vlm, "update_token_usage") as update_token_usage:
+        first = request("rules", "one")
+        assert request("rules", "two") == first
+        assert request("other rules", "one") != first
+
+    usage = update_token_usage.call_args.kwargs
+    assert usage["prompt_cached_tokens"] == 8
+    assert usage["completion_reasoning_tokens"] == 3
+
+
+@patch("openviking.models.vlm.backends.codex_vlm.openai.OpenAI")
+@patch("openviking.models.vlm.backends.codex_vlm.resolve_codex_runtime_credentials")
 def test_codex_text_completion_passes_reasoning_effort_to_responses(
     mock_resolve, mock_openai_class
 ):

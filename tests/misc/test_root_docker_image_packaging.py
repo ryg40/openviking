@@ -26,12 +26,32 @@ def test_root_dockerfile_copies_bot_sources_into_build_context():
     assert "COPY bot/ bot/" in dockerfile
 
 
+def test_web_studio_builder_installs_git_for_cad_worker_patch():
+    dockerfile = _read_text("Dockerfile")
+    stage_match = re.search(
+        r"^FROM [^\n]+ AS web-studio-builder\n(?P<body>.*?)(?=^FROM |\Z)",
+        dockerfile,
+        re.MULTILINE | re.DOTALL,
+    )
+    assert stage_match, "web-studio-builder stage not found in Dockerfile"
+    stage_body = stage_match.group("body")
+
+    install_match = re.search(
+        r"apt-get install[^\n]*(?:\\\n[^\n]*)*\bgit\b",
+        stage_body,
+    )
+    build_match = re.search(r"^RUN npm run build\b", stage_body, re.MULTILINE)
+    assert install_match, "web-studio-builder must install git for CAD worker patching"
+    assert build_match, "web-studio-builder must run npm run build"
+    assert install_match.start() < build_match.start()
+
+
 def test_dockerfile_and_makefile_share_the_same_minimum_rust_version():
     dockerfile = _read_text("Dockerfile")
     makefile = _read_text("Makefile")
 
     docker_rust_version = _extract_rust_version(
-        r"^FROM rust:(?P<version>[0-9.]+)-trixie AS rust-toolchain$",
+        r"^ARG RUST_IMAGE=rust:(?P<version>[0-9.]+)-trixie$",
         dockerfile,
     )
     make_rust_version = _extract_rust_version(
@@ -136,7 +156,7 @@ def test_docker_relative_workspace_is_inside_persistent_mount(tmp_path, monkeypa
 
     runtime = _read_text("Dockerfile").rsplit("\nFROM ", maxsplit=1)[1]
     workdir = re.findall(r"^WORKDIR (.+)$", runtime, re.MULTILINE)[-1]
-    compose = yaml.safe_load(_read_text("docker-compose.yml"))
+    compose = yaml.safe_load(_read_text("compose.yaml"))
     mount_target = compose["services"]["openviking"]["volumes"][0].split(":")[1]
     container_cwd = tmp_path / workdir.lstrip("/")
     container_cwd.mkdir(parents=True)

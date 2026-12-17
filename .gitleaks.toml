@@ -14,6 +14,9 @@
 # 4. The section "Local allowlists" at the end of the file is added. It
 #    holds generic placeholders and the exact fixture values of the upstream
 #    tree (docs/secret-handling.md, section "Upstream content").
+# 5. The rule generic-api-key has one more allowlist at its end: one exact
+#    match in a built web studio bundle (docs/secret-handling.md, section
+#    "Built web studio").
 # scripts/scan.sh appends one rule for each pattern in
 # scripts/host-values.deny at run time.
 #
@@ -23,7 +26,7 @@
 # - After each change, run "sh tests/test_scan.sh". Its negative control
 #   proves that a synthetic token in a temporary file still gives a finding.
 # - To update gitleaks, take config/gitleaks.toml of the new version and
-#   apply the differences 1 to 4 again.
+#   apply the differences 1 to 5 again.
 
 # This file has been auto-generated. Do not edit manually.
 # If you would like to contribute new rules, please use
@@ -2090,6 +2093,22 @@ regexes = [
     '''--mount=type=secret,''',
     '''import[ \t]+{[ \t\w,]+}[ \t]+from[ \t]+['"][^'"]+['"]''',
 ]
+# Local entry (difference 5 of the header): code of the built web studio, no
+# secret. web-studio/src/shared/lib/session-secret-storage.ts:11 names a global
+# state key. The minifier puts the variable for globalThis after that string,
+# and the rule reads the assignment as the value of "...SECRET_STATE__".
+# The entry needs the bundle path and the whole match. The file hash and the
+# short name of the minified variable change with each build. Do not use
+# regexTarget = "line": the bundle has very long lines, so a line entry
+# hides each other secret on that line.
+[[rules.allowlists]]
+description = "Built web studio: global state key before the globalThis variable"
+condition = "AND"
+paths = ['''/openviking/web_studio/dist/assets/public-api-[A-Za-z0-9_-]{8}\.js$''']
+regexTarget = "match"
+regexes = [
+    '''^__OPENVIKING_STUDIO_SESSION_SECRET_STATE__",[A-Za-z_][A-Za-z0-9_]{0,2}=globalThis;$''',
+]
 
 [[rules]]
 id = "github-app-token"
@@ -3209,17 +3228,17 @@ regexes = [
     '''(?m)^        return api_key == "root-test-[1]234567890abcd"$''',
     # tests/unit/session/test_privacy.py:171; historical line hash eff3339bab55a3dfe74c fa5a6438b6277617f79b
     '''(?m)^    key = "sk-proj-[1]2345678901234567890_api_key"$''',
-    # examples/memory-plugin-shared/capture-utils.test.mjs:269; line hash dcbcb445e9985d6553e6 313a8adec9de4838990e
+    # examples/memory-plugin-shared/capture-utils.test.mjs:238; line hash dcbcb445e9985d6553e6 313a8adec9de4838990e
     '''(?m)^    tool_input: \{ command: "curl -H 'Authorization: sk_[A]BCDEF'", env: \["KEY=sk_[X]YZ"\], timeout: 30 \},$''',
     # crates/ov_cli/src/commands/admin.rs:670; line hash 441c79946af9775a08af a9c0c8fd0e7d26d2e44e
     '''(?m)^            \{"user_id": "alice", "role": "admin", "api_key": "[Y]WNtZQ\.YWxpY2U\.abcdefgh"\},$''',
-    # examples/memory-plugin-shared/import-history.test.mjs:166; line hash cad8da69ae05eecb6b0e 6b417cab5f5389d90cca
+    # examples/memory-plugin-shared/import-history.test.mjs:168; line hash cad8da69ae05eecb6b0e 6b417cab5f5389d90cca
     '''(?m)^    "export OPENVIKING_API_KEY=[o]vk\-abcdef123456",$''',
-    # examples/memory-plugin-shared/import-history.test.mjs:168; line hash b7441c02870f25515dbd 0a43715ee1ea5d18e1d5
+    # examples/memory-plugin-shared/import-history.test.mjs:170; line hash b7441c02870f25515dbd 0a43715ee1ea5d18e1d5
     '''(?m)^    '\{"api_key": "[o]vk\-abcdef123456"\}',$''',
-    # examples/memory-plugin-shared/import-history.test.mjs:171; line hash 3e0636ddc9c841a99ed4 38adfa1c69aa10940139
+    # examples/memory-plugin-shared/import-history.test.mjs:173; line hash 3e0636ddc9c841a99ed4 38adfa1c69aa10940139
     '''(?m)^    "AWS [A]KIAABCDEFGHIJKLMNOP",$''',
-    # examples/memory-plugin-shared/import-history.test.mjs:176; line hash 9e97a1cb340065426e31 46a484cee418a28ec320
+    # examples/memory-plugin-shared/import-history.test.mjs:178; line hash 9e97a1cb340065426e31 46a484cee418a28ec320
     '''(?m)^    assert\.doesNotMatch\(out, /abcdef123456\|ABCDEFGHIJKLMNOPQRSTUVWX\|ABCDEFGHIJKLMNOPQRSTUVWXYZ0123\|[A]KIAABCDEFGHIJKLMNOP/, text\);$''',
     # crates/ov_cli/src/commands/admin.rs:689; line hash 0127f4bba37268b84bdc 6606c8924c64bfdf9ae1
     '''(?m)^            \{"user_id": "alice", "role": "admin", "api_key": "[Y]WNtZQ\.YWxpY2U\.abcdefgh"\}$''',
@@ -3229,10 +3248,12 @@ regexes = [
     '''(?m)^  -H "X-API-Key: [y]our-admin-api-key" \\$''',
     # docs/en/api/08-admin.md:151; line hash bc091c3e8887812951ed 56294b595c308bcb769c
     '''(?m)^  -H 'X-API-Key: [y]our-root-api-key'$''',
-    # web-studio/src/features/connection/components/studio-api-key-menu.test.tsx:106; line hash c30f6bc04a098a462441 6d23806627912c6937cb
+    # web-studio/src/features/connection/components/studio-api-key-menu.test.tsx:108; line hash c30f6bc04a098a462441 6d23806627912c6937cb
     '''(?m)^  state\.connection\.apiKey = 'ov-bob-secret-[9]012'$''',
-    # tests/server/test_mcp_endpoint.py:2805; line hash 63264bae43b59e0f9859 96ad1464a076f051454f
+    # tests/server/test_mcp_endpoint.py:2971; line hash 63264bae43b59e0f9859 96ad1464a076f051454f
     '''(?m)^    await privacy\.upsert\(DEFAULT_CTX, "[c]redential", "plain", \{"[t]oken": "plain-[s]ecret-[1]"\}\)$''',
+    # tests/gateway/test_failover.py:431; line hash abe9708c96e180d65afd cef3ffb5d20267b2c645
+    '''(?m)^    secret = "[g]hp_NEWSECRET1234567890"$''',
 ]
 
 [[allowlists]]
@@ -3263,7 +3284,7 @@ regexes = [
 description = "Local test fixture, dummy value, present in history"
 regexTarget = "secret"
 regexes = [
-    # examples/pi-coding-agent-extension/tests/capture-adapter.test.mjs:
+    # examples/pi-coding-agent-extension/tests/capture-local.test.mjs:
     # curl -H 'Authorization: Bearer bearer-value' in a redaction test
     # (1 finding; also in the private history, which is not rewritten)
     '''^bearer-value$''',
