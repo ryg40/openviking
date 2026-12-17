@@ -181,7 +181,7 @@ Update installed extensions separately, then restart Pi. A server update alone d
 The local HTTP tests in `tests/mcp-redirect-security.test.mjs` check blocked cross-origin redirects, redirect chains, and allowed same-origin redirects.
 These tests use synthetic credentials and no live OpenViking server.
 
-MCP initialization and tool discovery share a 5-second deadline. Each tool call uses `timeoutMs` (15 seconds by default), including any reconnection. Credentials and connection settings are reloaded before calls; a transport failure is returned immediately and the next call reconnects. Calls are never automatically replayed. Cancellation ends the client's wait and cannot undo a write already accepted by the server.
+MCP initialization and tool discovery share a 5-second deadline. Each tool call uses the larger of `mcpToolCallTimeoutMs` (60 seconds by default) and `timeoutMs`, including any reconnection. Credentials and connection settings are reloaded before calls; a transport failure is returned immediately and the next call reconnects. Calls are never automatically replayed. Cancellation ends the client's wait and cannot undo a write already accepted by the server.
 
 When the model calls `openviking_session_history` without `session`, the extension fills it with the current session's OV id. Arguments are checked against the server's original schema before pi's own validation. Invalid nulls, scalar-to-array substitutions and stringified JSON are rejected rather than repaired. Text results share a 50 KiB / 2000-line limit across all content blocks.
 

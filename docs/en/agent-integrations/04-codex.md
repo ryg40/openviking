@@ -87,6 +87,7 @@ Reporting failures do not block recall or capture.
 |---------|-------|-----|
 | Plugin installed but no recall or capture | Hooks are untrusted or disabled (for example after an update), or the plugin is disabled | Trust and enable the OpenViking entries in `/hooks`, then confirm `openviking-memory` in `/plugins`. |
 | MCP tool calls fail with an auth error | The active ovcli config has no valid `api_key` | Fix `~/.openviking/ovcli.conf` and restart Codex. |
+| An MCP tool call times out after 60 seconds | The call takes longer than `mcpToolCallTimeoutMs` | Raise `plugin.mcpToolCallTimeoutMs` (milliseconds) in `ovcli.conf` and restart Codex; a larger `timeoutMs` wins. |
 | Hooks use one server, MCP another | Stale `OPENVIKING_*` credential env vars override ovcli.conf | Unset them, or set `OPENVIKING_CREDENTIAL_SOURCE=cli`. |
 
 ## See also

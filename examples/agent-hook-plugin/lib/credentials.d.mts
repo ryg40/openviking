@@ -2,6 +2,8 @@ export function buildUserAgent(harness: string, version?: string): string;
 
 export function readManifestVersion(manifest: string | URL): string;
 
+export const MCP_TOOL_CALL_TIMEOUT: { default: number; min: number; max: number };
+
 export const CREDENTIAL_ENV_VARS: readonly string[];
 
 export const CONNECTION_ENV_VARS: readonly string[];
@@ -76,6 +78,7 @@ export function buildProxyConnection(
   cliPath: string;
   ovPath: string;
   timeoutMs: number;
+  mcpToolCallTimeoutMs: number;
   debug: boolean;
   debugLogPath: string;
 };

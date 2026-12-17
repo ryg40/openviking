@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { appendFileSync, chmodSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { accessSync, appendFileSync, chmodSync, constants, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 
@@ -313,12 +313,19 @@ test("a gateway's login page in place of the server's answer queues the turn unt
   });
 });
 
+// Root passes every mode check, unless it runs without the CAP_DAC_* capabilities.
+function rootCanAccess(path, mode) {
+  if (process.getuid?.() !== 0) return false;
+  try { accessSync(path, mode); return true; } catch { return false; }
+}
+
 // chmod only toggles the read-only bit on Windows (libuv src/win/fs.c), so a
 // mode cannot make the transcript unreadable there.
 test("a transcript that cannot be read acknowledges nothing", { skip: process.platform === "win32" && "chmod cannot revoke read access on Windows" }, async (t) => {
   await withFlow(t, {}, async ({ run, say, calls, transcript, sentTexts }) => {
     say("user", "one");
     chmodSync(transcript, 0o000);
+    if (rootCanAccess(transcript, constants.R_OK)) return t.skip("chmod cannot revoke read access from root");
     await run("stop");
     assert.equal(calls("/messages/batch").length, 0);
     chmodSync(transcript, 0o600);

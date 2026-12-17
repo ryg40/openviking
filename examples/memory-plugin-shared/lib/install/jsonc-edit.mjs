@@ -341,7 +341,8 @@ export function updateOpencodeConfig(raw, { pluginSpec = "", mcpProxy = "" } = {
         type: "local",
         command: ["node", mcpProxy],
         enabled: true,
-        timeout: 15000,
+        // `MCP_TOOL_CALL_TIMEOUT.default` in agent-hook-plugin/lib/credentials.mjs (not in installer.zip) + 5 s.
+        timeout: 65000,
       };
       nextRaw = setNestedObjectProperty(nextRaw, "mcp", "openviking", data.mcp.openviking, data.mcp);
     }

@@ -61,7 +61,7 @@ OpenViking 服务端本身在 `/mcp` 上就是 streamable HTTP，但 `mcp.json` 
 
 配置文件的改动会被运行中的代理自动读取，无需重启。
 
-调试：设置 `OPENVIKING_DEBUG=1`，日志以 JSON Lines 写入 `~/.openviking/logs/agent-plugins.log`（路径可用 `OPENVIKING_DEBUG_LOG` 覆盖）。`OPENVIKING_TIMEOUT_MS` 可调整默认 15s 的单请求超时。
+调试：设置 `OPENVIKING_DEBUG=1`，日志以 JSON Lines 写入 `~/.openviking/logs/agent-plugins.log`（路径可用 `OPENVIKING_DEBUG_LOG` 覆盖）。`OPENVIKING_TIMEOUT_MS` 可调整默认 15s 的单请求超时；工具调用为 60s（`ovcli.conf` 中的 `plugin.mcpToolCallTimeoutMs`，单位毫秒；`OPENVIKING_TIMEOUT_MS` 更大时以它为准）。
 
 ## 能力边界：规范不含 hooks
 

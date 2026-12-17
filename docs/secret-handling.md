@@ -52,7 +52,7 @@ An archive, a dump or a bundle is known by its extension or by its first bytes:
 - Extensions: `zip jar war ear whl egg apk aab ipa nupkg tar tgz taz tbz tbz2 tb2 txz tlz tzst gz bz2 xz zst lz lz4 lzma lzo z 7z rar cab cpio ar deb rpm iso dmg sql dump pgdump backup db sqlite sqlite3 db3 mdb accdb rdb bundle pack` (any case).
 - Content: gzip, compress, zip, bzip2, xz, zstd, 7z, rar, ar and deb, lz4, lzip, rpm, cab, tar (`ustar` at byte 257), PostgreSQL custom dump (`PGDMP`), SQLite, Git bundle v2 and v3, Git pack, Redis dump, and a text dump with the header of `pg_dump`, `mysqldump` or `mariadb-dump` in the first 264 bytes.
 
-Content does not switch the scan off. A "gitleaks:allow" or "betterleaks:allow" comment does not hide a finding (`--ignore-gitleaks-allow`), also not a host value. Betterleaks reads a `.gitleaksignore` or `.betterleaksignore` from the scanned directory; the scan gives it the Git directory (modes `staged`, `history`) or a directory of its own (`tree`), so an ignore file in the working tree does not apply, also when it is not tracked.
+Content does not switch the scan off. A "gitleaks:allow" or "betterleaks:allow" comment does not hide a finding (`--no-allow-signatures`), also not a host value. Betterleaks reads an ignore file only when an option or the variable `BETTERLEAKS_IGNORE_FILE` names it. The scan sets an empty `--ignore-file`, so neither the variable nor an ignore file in the working tree applies.
 
 ## Upstream content
 
@@ -104,7 +104,7 @@ Historical baseline controls also check removed examples, changed lines, copied 
 
 `scripts/scan.sh history` without a range scans `^<base commit> HEAD`: the local commits and the merge commits, not the upstream commits. Without the base commit in the repository, it scans `HEAD`. An explicit range is scanned as given, unless `SCAN_EXCLUDE_UPSTREAM=1` is set. The hook `pre-push` sets it for each ref except `portable` and `portable-v*`. For a portable ref, the hook scans the commits that the remote does not have, upstream commits included. The first push of a chain scans all of it. The hook knows the remote commits from the other refs of the same push and from the remote-tracking refs of a remote name.
 
-Betterleaks shows no diff for a merge commit. Thus the upstream files that a merge brings are not in the history scan; the modes `tree` and `staged` (hook `pre-merge-commit`) scan them.
+`git log -p` shows no diff for a merge commit. Thus the upstream files that a merge brings are not in the history scan; the modes `tree` and `staged` (hook `pre-merge-commit`) scan them.
 
 ### Secret allowlists
 
@@ -133,7 +133,7 @@ The exceptions do not accept changed values or adjacent secret lines.
 `tests/test_public_check.sh` checks the current line hashes and negative controls; the scanner suite checks actual findings.
 Three lines removed in the current upstream release keep their exact rules for history scans.
 The public test checks that they remain absent from the current tree.
-Eight synthetic fixtures in the Rust privacy detector require the exact line and a path that ends with the original path. The tree scan gives the scanner temporary absolute paths, so each path pattern starts at a path boundary.
+Eight synthetic fixtures in the Rust privacy detector require the exact line and a path that ends with the original path. An image scan gives the scanner longer paths, so each path pattern starts at a path boundary. The build compiles the fixture file into the native library of the package, so the entries name this library too. Another secret in the library is still a finding.
 One of these fixture lines changed its form in a later upstream release. Its current form has its own exact entry, and its earlier form keeps an entry marked historical for history scans.
 
 The additional authentication placeholder belongs to the documentation placeholder family.
@@ -219,7 +219,7 @@ What each mode reads:
 | Content | `tree` | `staged` | `history` |
 | --- | --- | --- | --- |
 | File content | working tree and index | staged changes | each commit |
-| Content of an archive | yes, 3 levels deep (`--max-archive-depth 3`) | no | no |
+| Content of an archive | yes, 3 levels deep (`--max-archive-depth 3`) | yes, 3 levels deep | no |
 | Target text of a symlink | yes | yes | yes |
 | File names | tracked files | staged files | changed files of each commit |
 | Commit messages | no | no | yes |
@@ -227,11 +227,11 @@ What each mode reads:
 
 `all` is `tree` and `history` with the default range.
 
-A file that Git treats as binary (a NUL byte in the first 8000 bytes, for example a PNG header, or the attribute `-diff`) has no content in `git diff` and `git log -p`, only "Binary files differ". `history` gives Betterleaks `--log-opts="--text <range>"`, so the diff shows the content, also of a file that a later commit deletes. Betterleaks `--pre-commit --staged` runs its own `git diff --staged` and takes no Git option. Thus `staged` finds these files in `git diff --cached --numstat` (`-` for the line counts) and scans their staged blobs in `dir` mode with the file names. `tree` reads each file.
+A file that Git treats as binary (a NUL byte in the first 8000 bytes, for example a PNG header, or the attribute `-diff`) has no content in `git diff` and `git log -p`, only "Binary files differ". `history` pipes `git log -p --text <range>` into `betterleaks stdin --git-diff`, so the diff shows the content, also of a file that a later commit deletes. `staged` pipes `git diff --cached` into the same command. It finds the binary files in `git diff --cached --numstat` (`-` for the line counts) and scans their staged blobs as files. The scan sets the Git options that change the form of a patch, so a Git configuration such as `log.showRoot=false` hides nothing. `tree` reads each file.
 
 ### Blind spots
 
-- `history` does not read into an archive; `tree` and `staged` read into an archive that its extension names, up to 3 levels. The policy check stops a tracked archive by its extension or its content in each mode, so it cannot enter unseen through a hook or a CI scan. An archive of a format that is not on the list, with a name that is not on the list, is not found; a binary blob of an unknown format is scanned as text only.
+- `history` does not read into an archive; `tree` and `staged` read into an archive that Betterleaks knows by its content, up to 3 levels. The policy check stops a tracked archive by its extension or its content in each mode, so it cannot enter unseen through a hook or a CI scan. An archive of a format that is not on the list, with a name that is not on the list, is not found; a binary blob of an unknown format is scanned as text only.
 - Betterleaks decodes encoded text (for example base64) up to 5 times (`--max-decode-depth 5`). A secret that is split over lines or encrypted is not found.
 - The author and committer names and e-mail addresses, tag messages and notes are not scanned. A private domain in an author e-mail gives no finding.
 - A home value that is in no deny list gives no finding. The tracked lists have generic rules only; each host needs its `.local/host-values.deny`.
@@ -264,7 +264,9 @@ To scan only the layers that a build adds on top of a base image:
 scripts/scan.sh image <image> <base image>
 ```
 
-The script compares `RootFS.Layers` of the two images. The base layers must be the first layers of the image, else the script stops. It then reads only the add-on layers from `docker save`.
+The script compares `RootFS.Layers` of the two images. The base layers must be the first layers of the image, else the script stops. It then takes the layers from `docker save`, scans the add-on layers and reads only the file names of the base layers.
+
+`docker save` writes plain, gzip or zstd layers; this depends on the image store of Docker. The script needs `gzip` or `zstd` for a layer in that compression. It compares each unpacked layer with its SHA-256 in `RootFS.Layers`. A layer that it cannot read, or that does not match, stops the scan with exit code 2.
 
 In this form the scan accepts third-party content. The layer `COPY /app/.venv` is an add-on layer, and the packages in it hold test keys, example addresses and documentation of their own. A finding is dropped when the file comes unchanged from a package that the build installed, and the package is not the project:
 
@@ -278,13 +280,13 @@ A `uv.lock` that lists no package prevents the venv and pyc exceptions that requ
 Run `sh scripts/scan.sh image <image> <base image>` from the source checkout to check your image.
 Exit code 0 means no finding remains after the content checks.
 
-A finding of a rule of `.local/host-values.deny` is never dropped. The check reads only the files that the findings name, `RECORD` and `md5sums` lists; it does not unpack the layers. It reads `uv.lock` of the checkout that holds `scripts/scan.sh`, so scan an image from the commit that built it. The summary line `scan: N finding(s) in third-party packages accepted (venv N, pyc N, dpkg N, base image N)` gives the count by check. Limits: a build step that rewrites a package file and its `RECORD` line passes the check (the same trust as `uv sync --locked`); the whole-image form has no exception.
+A finding of a rule of `.local/host-values.deny` is never dropped. The check reads only the files that the findings name, `RECORD` and `md5sums` lists; it does not extract the other files of the layers. It reads `uv.lock` of the checkout that holds `scripts/scan.sh`, so scan an image from the commit that built it. The summary line `scan: N finding(s) in third-party packages accepted (venv N, pyc N, dpkg N, base image N)` gives the count by check. Limits: a build step that rewrites a package file and its `RECORD` line passes the check (the same trust as `uv sync --locked`); the whole-image form has no exception.
 
 ## Rules for changes
 
 1. Allowlist by content: `regexes` or `stopwords` in `.gitleaks.toml`. A path allowlist hides each future secret in that path. Use `paths` only to narrow an exact line, with `condition = "AND"`.
 2. Keep each allowlist entry narrow. Write the reason in a comment above it.
-3. Do not set `targetRules`. `scripts/scan.sh` limits each allowlist to the secret rules, so that no allowlist hides a host value.
+3. Use only the tables and the fields that `.gitleaks.toml` has now. `scripts/scan.sh` stops with exit 2 at another one, for example `targetRules`. It limits each top-level allowlist to the secret rules, so that no allowlist hides a host value.
 4. After each change of `.gitleaks.toml`, `scripts/host-values.deny`, `.local/host-values.deny`, `scripts/host-values.regex`, `scripts/upstream-base` or `scripts/scan.sh`, run `sh tests/test_scan.sh`. `tests/test_scan.sh` uses a copy of the scan with a local deny list of its own, so the local file of the checkout does not change its result. After a change of `.local/host-values.deny`, also run `scripts/scan.sh selftest`. Its negative control puts a synthetic token in a temporary file and requires a finding. The pre-commit hook runs `scripts/scan.sh selftest` when one of the tracked files is staged.
 5. A deny pattern is a literal string, case-insensitive. Quotes and backslashes are not allowed. `scripts/scan.sh selftest` requires a finding for each pattern of both deny lists. Do not add a value of a real host to `scripts/host-values.deny`; add it to `.local/host-values.deny`.
 6. A regex rule in `scripts/host-values.regex` has a name, a sample and a regular expression (format in the file). `scripts/scan.sh selftest` requires a finding for each sample. The file must not contain an address.
@@ -298,11 +300,13 @@ A deny list contains the patterns that it forbids. The scan does not report host
 
 ## Scanner
 
-The scanner is the Betterleaks binary at the version of `BETTERLEAKS_VERSION` in `scripts/scan.sh`. It reads the rule file `.gitleaks.toml`. Each run uses `--redact`, `--max-decode-depth 5` and `--max-archive-depth 3`; the modes `image` and `baseline` set their own archive depth (1 and 0). The scan needs no network and no model. The script stops with exit 2 when the binary is absent or has another version.
+The scanner is the Betterleaks binary at the version of `BETTERLEAKS_VERSION` in `scripts/scan.sh`. `.gitleaks.toml` has the format of gitleaks. Betterleaks 2 does not read its allowlists and its `entropy` field, so `scripts/scan.sh` writes them as filter expressions into a temporary rule file. Each run uses `--redact`, `--max-decode-depth 5` and `--max-archive-depth 3`; the modes `image` and `baseline` set their own archive depth (1 and 0). The scan needs no network and no model. `--validate=false` and `--analyze=false` keep Betterleaks from sending a finding to a provider. The script stops with exit 2 when the binary is absent or has another version, and when the report of Betterleaks does not say that the scan is complete.
+
+`--redact` masks a found value also in a path. No allowlist and no upstream entry matches a masked path, so the finding stays in the report.
 
 | Variable | Use |
 | --- | --- |
-| `BETTERLEAKS_BIN` | Name or path of the binary (default `betterleaks`). |
+| `BETTERLEAKS_BIN` | Name or path of the binary (default `betterleaks`). With the default, the script first uses a program `betterleaks-<version>` of the required version on `PATH`. |
 | `SCAN_NAME_PREFIX` | Name prefix of the helper container of the mode `image`. |
 
 To install the binary one time:
@@ -314,7 +318,7 @@ To install the binary one time:
 
 For a new scanner version, change `BETTERLEAKS_VERSION` in `scripts/scan.sh`. Change the checksums in the install steps of the three workflow files and in `tests/test_workflows.sh`. Then run `sh tests/test_scan.sh`. The version is not a reason to change `.gitleaks.toml`.
 
-Host needs: a POSIX shell with `od` and `readlink`, and Git 2.5 or later (`git worktree`, `--git-common-dir`; tested with Git 2.39.5). The script does not use `git rev-parse --path-format=absolute` (Git 2.31). A path with a blank, a comma or a colon works for the repository and for `$TMPDIR` (tested); a path with a double quote is not tested.
+Host needs: a POSIX shell with `od` and `readlink`, Python 3 with its standard library, and Git 2.10 or later (`log.showSignature`; tested with Git 2.39.5). The script does not use `git rev-parse --path-format=absolute` (Git 2.31). A path with a blank, a comma or a colon works for the repository and for `$TMPDIR` (tested); a path with a double quote is not tested.
 
 ## Release checks
 

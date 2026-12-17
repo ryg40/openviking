@@ -82,7 +82,7 @@ export async function startV2Plugin(ctx, { pluginRoot }) {
     let registered = false
     await ctx.mcp.transform((editor) => {
       registered = editor.get?.("openviking")?.disabled !== true
-      if (registered) editor.set("openviking", createOpenVikingV2McpConfig(pluginRoot))
+      if (registered) editor.set("openviking", createOpenVikingV2McpConfig(pluginRoot, config))
     })
     log("INFO", "mcp", "Registered OpenViking MCP server for OpenCode v2")
     if (ctx?.skill?.transform) {

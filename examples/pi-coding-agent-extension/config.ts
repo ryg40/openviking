@@ -58,6 +58,8 @@ export interface OVConfig {
   bypassSessionPatterns: string[];
   logLevel: "silent" | "error" | "info";
   debugLogPath: string;
+  /** Limit of one MCP tool call; a larger `timeoutMs` wins. */
+  mcpToolCallTimeoutMs: number;
 }
 
 /**

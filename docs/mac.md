@@ -16,8 +16,8 @@ That run used `portable-v0.9.0`. A statement with "Not verified" was not part of
 | About 1 GiB of VM memory for the server | The server with the quick start configuration used 0.8 to 0.9 GiB. |
 | About 10 GB of free disk in the VM | A cold Docker build used 6.7 GB at its peak and 8.9 GB after two builds on Linux `amd64`. |
 | A checkout and a `TMPDIR` in your home directory | Colima shares only the home directory with the VM by default. Compose mounts `data/`; the tests mount temporary files. |
-| Git 2.24 or later | Git runs the `pre-merge-commit` hook from 2.24. `core.hooksPath` needs 2.9; the scanner needs 2.5. |
-| POSIX `sh` and `python3` | The scripts use `sh`. The verifier uses the Python standard library and Python 3.8 syntax. |
+| Git 2.24 or later | Git runs the `pre-merge-commit` hook from 2.24. `core.hooksPath` needs 2.9; the scanner needs 2.10. |
+| POSIX `sh` and `python3` | The scripts use `sh`. The scanner and the verifier use the Python standard library and Python 3.8 syntax. |
 | Node 24 or later | Hard requirement of the kit, including the Pi extension and its tests ([testing.md](testing.md)). |
 
 Not verified: the minimum versions.

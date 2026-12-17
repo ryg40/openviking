@@ -18,7 +18,8 @@
 #    match in a built web studio bundle (docs/secret-handling.md, section
 #    "Built web studio").
 # scripts/scan.sh appends one rule for each pattern in
-# scripts/host-values.deny at run time.
+# scripts/host-values.deny at run time. It also writes the rules in the format
+# of Betterleaks 2, which has filter expressions and no allowlists.
 #
 # Rules for changes (docs/secret-handling.md):
 # - Allowlist by content (regexes, stopwords). Use "paths" only to narrow an
@@ -3300,10 +3301,12 @@ regexes = [
     '''(?m)^            "-----BEGIN PRIVAT[E] KEY-----\\n",$''',
 ]
 
+# The build compiles privacy_extractor_rules.json into the library of the
+# Python package, so the same lines are in the image.
 [[allowlists]]
 description = "Exact synthetic privacy detector fixtures in privacy_extractor_rules.json"
 condition = "AND"
-paths = ['''(?:^|/)crates/ragfs/src/privacy_extractor_rules\.json$''']
+paths = ['''(?:^|/)crates/ragfs/src/privacy_extractor_rules\.json$|/site-packages/openviking/lib/ragfs_python\.abi3\.so$''']
 regexTarget = "line"
 regexes = [
     # crates/ragfs/src/privacy_extractor_rules.json:52; line hash d49d96dbad7d1f5bfa5a 741e56a8658e36b0f4dc

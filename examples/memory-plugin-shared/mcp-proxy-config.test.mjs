@@ -181,6 +181,7 @@ test("the shared mapper carries every connection field a loader resolved", () =>
     recallPeerScope: "all",
     userAgent: "openviking-memory-codex/1.0.0",
     timeoutMs: 30000,
+    mcpToolCallTimeoutMs: 60000,
     debug: true,
     debugLogPath: "/tmp/codex.log",
     credentialSource: "ovcli",
@@ -200,6 +201,7 @@ test("the shared mapper carries every connection field a loader resolved", () =>
       peerId: "",
       userAgent: "openviking-memory-codex/1.0.0",
       timeoutMs: 30000,
+      mcpToolCallTimeoutMs: 60000,
       debug: true,
       debugLogPath: "/tmp/codex.log",
       credentialSource: "ovcli",
@@ -211,6 +213,11 @@ test("the shared mapper carries every connection field a loader resolved", () =>
 
   assert.equal(toMcpProxyConfig({ ...cfg, recallPeerScope: "actor" }, { env: {} }).peerId, "workspace-a");
   assert.equal(toMcpProxyConfig(cfg, { env: {}, peerId: "from-parent" }).peerId, "from-parent");
+  assert.equal(
+    toMcpProxyConfig({ ...cfg, timeoutMs: 120000 }, { env: {} }).mcpToolCallTimeoutMs,
+    120000,
+    "a raised request limit must not give a shorter tool call",
+  );
   const quiet = toMcpProxyConfig(cfg, { env: {}, debug: false, debugLogPath: "" });
   assert.equal(quiet.debug, false);
   assert.equal(quiet.debugLogPath, "");

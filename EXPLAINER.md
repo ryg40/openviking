@@ -162,7 +162,7 @@ network openviking_default (made by Compose)
 | Docker Buildx | 0.19 or later | Step 7. |
 | Node | 24 or later | The extension tests in [testing](docs/testing.md#pi-extension-tests) and the version check in `scripts/upstream-update.py`. |
 | `sh` | A POSIX shell | Each script. |
-| `python3` | Python 3 | `scripts/verify.py`, `scripts/public_check.py`, `scripts/upstream-update.py` and `scripts/update-propose.py` use the standard library only. |
+| `python3` | Python 3 | `scripts/scan.sh`, `scripts/verify.py`, `scripts/public_check.py`, `scripts/upstream-update.py` and `scripts/update-propose.py` use the standard library only. |
 | `openssl` | Any | Step 5, to make the root API key. Another source of 64 hex characters also works. |
 
 Tested with Git 2.39.5, Compose 5.5.0 and Buildx 0.36.1.
@@ -695,6 +695,7 @@ Expected result: the command prints the version of `BETTERLEAKS_VERSION` in `scr
 - Without the binary, or with another version, `scripts/scan.sh` stops with exit code 2 and names the required version.
 - The scan never downloads the binary itself.
 - `BETTERLEAKS_BIN` selects another name or path of the binary.
+- Without `BETTERLEAKS_BIN`, the scan first uses a program `betterleaks-<version>` of the required version on `PATH`. Then `betterleaks version` can print another version.
 
 </details>
 
@@ -727,7 +728,7 @@ The script does these actions in this order:
 
 1. It checks that the Betterleaks binary is present and has the required version.
 2. It makes a work directory `$TMPDIR/scan.XXXXXX`. It removes the directory when it ends.
-3. It builds the rule file from `.gitleaks.toml`, `scripts/host-values.deny` and `scripts/host-values.regex`. It adds `.local/host-values.deny` when that file exists.
+3. It builds the rule file from `.gitleaks.toml`, `scripts/host-values.deny` and `scripts/host-values.regex`, in the format of Betterleaks 2. It adds `.local/host-values.deny` when that file exists.
 4. It reads `scripts/upstream-base`.
 5. It sets the level for host values: `fail` on the branch `portable` and on a tag `portable-v*`, else `warn`.
 6. It copies the tracked files of the working tree into the work directory. It adds the staged content that differs.
@@ -982,7 +983,7 @@ Tests:
 | `tests/test_image.sh` | `sh tests/test_image.sh <image>` | Docker, a built image | The image: labels, user, no state, `/health`, version, refusal without a key. |
 | `tests/test_compose.sh` | `OPENVIKING_IMAGE=<image> sh tests/test_compose.sh` | Docker Compose, a built image | `compose.yaml` in a temporary copy: `config`, `up -d` without a pull, health, `scripts/verify.py`, loopback port. |
 | `tests/test_setup_remotes.sh` | `sh tests/test_setup_remotes.sh` | Git | `scripts/setup-remotes.sh` and `scripts/fetch-upstream.sh` against a local bare repository. |
-| `tests/test_scan.sh` | `sh tests/test_scan.sh` | The scanner binary | `scripts/scan.sh`, the hooks and `scripts/install-hooks.sh` in temporary repositories. |
+| `tests/test_scan.sh` | `sh tests/test_scan.sh` | The scanner binary, Python 3 | `scripts/scan.sh`, the hooks and `scripts/install-hooks.sh` in temporary repositories. |
 | `tests/test_public_check.sh` | `sh tests/test_public_check.sh` | Git, POSIX `sh`, Python 3 | Word classes, document references, freshness, pins, tree rules, upstream maps and pushed-object hook checks. No network or container. |
 | `tests/test_workflows.sh` | `sh tests/test_workflows.sh` | Git, POSIX `sh`, Python 3 | The strict YAML subset, run lines, pinned actions and build conditions. Uses the standard library; no YAML package, network or job execution. |
 | `tests/test_build_version.sh` | `sh tests/test_build_version.sh` | Git | The version step of `scripts/build.sh` on a branch without upstream history. It builds no image. |

@@ -12,7 +12,7 @@ Run the tests in a clean worktree, not in a checkout that holds live `data/`. `t
 | Test | Command | Needs | What it checks |
 | --- | --- | --- | --- |
 | Remotes | `sh tests/test_setup_remotes.sh` | Git | `scripts/setup-remotes.sh` and `scripts/fetch-upstream.sh` against a local bare repository. `TEST_NETWORK=1` also fetches one tag from GitHub. |
-| Scan | `sh tests/test_scan.sh` | The scanner binary | `scripts/scan.sh`, the hooks and `scripts/install-hooks.sh` in temporary repositories, with negative controls. No network. It takes several minutes. |
+| Scan | `sh tests/test_scan.sh` | The scanner binary, Python 3 | `scripts/scan.sh`, the hooks and `scripts/install-hooks.sh` in temporary repositories, with negative controls. No network. It takes several minutes. |
 | Public check | `sh tests/test_public_check.sh` | Git, POSIX `sh`, Python 3 | Word classes, document references, freshness, pins, tree rules, upstream maps and pushed-object hook checks in temporary repositories. No network or container. |
 | Promotion | `sh tests/test_promotion.sh` | Git, POSIX `sh`, Python 3 | The commit definition and `scripts/promote.sh` in temporary repositories with local bare remotes. Scanner stubs check the order and history ranges. One fixture uses the real public check and pre-push hook; its scanner stays stubbed. Checks cover commits, tags, refusals, pinned pushes, plans and remote audits. No network or container. |
 | Workflows | `sh tests/test_workflows.sh` | Git, POSIX `sh`, Python 3 | The strict YAML subset, run lines, pinned actions and build conditions, with negative controls. No YAML package, network or job execution. |
@@ -102,7 +102,9 @@ The skip messages include `pi SessionManager not resolvable` and `pi @earendil-w
 The shared tests `release-marketplace.test.mjs` and `install-opencode-jsonc.test.mjs` need `zip`.
 Install `zip` in the test environment before you run those tests.
 The shared test file `host-table.test.mjs` needs the packages of `examples/dsh-memory-plugin/`.
-The shared test `a transcript that cannot be read acknowledges nothing` fails for the root user, because root can read each file. Run the shared tests as a normal user, or without the two `CAP_DAC_*` capabilities.
+The shared test `a transcript that cannot be read acknowledges nothing` skips for the root user, because root can read each file.
+The test `a registry write failure restores the previous managed copy` in `examples/memory-plugin-shared/lib/install/` skips for the root user, because root can write to each directory.
+To run both tests, use a normal user, or run as root without the two `CAP_DAC_*` capabilities.
 Use the test commands above for current pass, failure and skip counts.
 
 ## Upstream tests

@@ -196,6 +196,10 @@ export function parseExtraHeaders(raw, { onWarn = null } = {}) {
  * deduplicated. `sendIdentityHeaders` carries the harness's resolved auth mode
  * so an `api_key` server, which reads the identity out of the key and ignores
  * the headers, never sees the operator's account and user on the wire.
+ *
+ * `mcpToolCallTimeoutMs` is the limit of a `tools/call`. It is never below
+ * `timeoutMs`, so a user who raised only `timeoutMs` keeps that limit, and a
+ * harness without the setting gives a tool call the general limit.
  */
 export function buildMcpProxyConfig({
   baseUrl = "",
@@ -207,6 +211,7 @@ export function buildMcpProxyConfig({
   peerId = "",
   userAgent = "",
   timeoutMs,
+  mcpToolCallTimeoutMs,
   debug = false,
   debugLogPath = "",
   credentialSource = "auto",
@@ -218,6 +223,10 @@ export function buildMcpProxyConfig({
   const resolvedExtraHeaders = extraHeaders && typeof extraHeaders === "object" && !Array.isArray(extraHeaders)
     ? { ...extraHeaders }
     : parseExtraHeaders(env.OPENVIKING_EXTRA_HEADERS);
+  const requestTimeoutMs = Math.max(
+    MIN_PROXY_TIMEOUT_MS,
+    Number(timeoutMs) || DEFAULT_PROXY_TIMEOUT_MS,
+  );
   return {
     mcpUrl: mcpUrl || `${trimSlash(baseUrl)}/mcp`,
     apiKey: apiKey || "",
@@ -226,10 +235,8 @@ export function buildMcpProxyConfig({
     sendIdentityHeaders: sendIdentityHeaders === true,
     peerId: peerId || "",
     userAgent: userAgent || "",
-    timeoutMs: Math.max(
-      MIN_PROXY_TIMEOUT_MS,
-      Number(timeoutMs) || DEFAULT_PROXY_TIMEOUT_MS,
-    ),
+    timeoutMs: requestTimeoutMs,
+    mcpToolCallTimeoutMs: Math.max(requestTimeoutMs, Number(mcpToolCallTimeoutMs) || 0),
     debug: debug === true,
     debugLogPath,
     credentialSource: credentialSource || "auto",
@@ -266,6 +273,7 @@ export function toMcpProxyConfig(cfg, {
     peerId: peerId === undefined ? resolveMcpActorPeerId(cfg) : peerId,
     userAgent: cfg.userAgent,
     timeoutMs: cfg.timeoutMs,
+    mcpToolCallTimeoutMs: cfg.mcpToolCallTimeoutMs,
     debug,
     debugLogPath,
     credentialSource: cfg.credentialSource,

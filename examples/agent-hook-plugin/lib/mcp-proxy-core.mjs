@@ -26,6 +26,16 @@ class HttpStatusError extends Error {
   }
 }
 
+/** The limit of one request ran out; it carries the limit and the setting that raises it. */
+class RequestTimeoutError extends Error {
+  constructor(timeoutMs, setting, cause) {
+    super(cause.message, { cause });
+    this.name = "RequestTimeoutError";
+    this.timeoutMs = timeoutMs;
+    this.setting = setting;
+  }
+}
+
 function snapshotPaths(paths) {
   const out = new Map();
   for (const path of paths || []) {
@@ -330,7 +340,7 @@ export function createOpenVikingMcpProxy({
       );
     }
     const msg = err instanceof Error ? err.message : String(err);
-    if (err && err.name === "AbortError") {
+    if (err instanceof RequestTimeoutError) {
       // Client-side timeout, not an outage: the server may be healthy and
       // still computing (rerank-inclusive find/search can legitimately take
       // longer than the default budget). Keep -32001 for genuine
@@ -338,8 +348,8 @@ export function createOpenVikingMcpProxy({
       return errorResponse(
         id,
         -32004,
-        `OpenViking MCP request timed out after ${proxyConfig.timeoutMs}ms (${proxyConfig.mcpUrl}). The server may still be processing (rerank can be slow) — check /health or raise OPENVIKING_TIMEOUT_MS.`,
-        { timeoutMs: proxyConfig.timeoutMs, mcpUrl: proxyConfig.mcpUrl, cause: msg },
+        `OpenViking MCP request timed out after ${err.timeoutMs}ms (${proxyConfig.mcpUrl}). The server may still be processing (rerank can be slow) — check /health or raise ${err.setting}.`,
+        { timeoutMs: err.timeoutMs, mcpUrl: proxyConfig.mcpUrl, cause: msg },
       );
     }
     return errorResponse(
@@ -350,7 +360,17 @@ export function createOpenVikingMcpProxy({
     );
   }
 
-  async function postToMcp(message, { includeSession = true, timeoutMs = proxyConfig.timeoutMs } = {}) {
+  // Only a tool call waits for work of the server (a `remember` that waits for
+  // the extraction); every other message keeps the general request limit.
+  function requestLimit(message) {
+    const { timeoutMs, mcpToolCallTimeoutMs } = proxyConfig;
+    return message?.method === "tools/call" && mcpToolCallTimeoutMs > timeoutMs
+      ? { timeoutMs: mcpToolCallTimeoutMs, setting: "plugin.mcpToolCallTimeoutMs in ovcli.conf" }
+      : { timeoutMs, setting: "OPENVIKING_TIMEOUT_MS" };
+  }
+
+  async function postToMcp(message, { includeSession = true } = {}) {
+    const { timeoutMs, setting } = requestLimit(message);
     const release = await acquire();
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -373,6 +393,9 @@ export function createOpenVikingMcpProxy({
         throw new HttpStatusError(res.status, res.statusText, text, messages);
       }
       return { status: res.status, messages };
+    } catch (err) {
+      if (err?.name === "AbortError") throw new RequestTimeoutError(timeoutMs, setting, err);
+      throw err;
     } finally {
       clearTimeout(timer);
       release();

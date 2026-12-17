@@ -623,12 +623,16 @@ class IntegrationTests(unittest.TestCase):
                         stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                     ).stdout.decode().strip()
 
+                # Background maintenance must not race cleanup. Use the repository
+                # configuration: a push does not pass GIT_CONFIG_* to its receiver.
                 git("init", "-b", "local-dev")
+                git("config", "maintenance.auto", "false")
                 (repo / "value.txt").write_text("base\n")
                 git("add", ".")
                 git("commit", "-m", "base")
                 base = git("rev-parse", "HEAD")
                 git("clone", "--bare", str(repo), str(remote))
+                git("config", "maintenance.auto", "false", cwd=remote)
                 git("switch", "-c", "sync/v99.2.3")
                 (repo / "value.txt").write_text("qualified\n")
                 git("commit", "-am", "qualified")

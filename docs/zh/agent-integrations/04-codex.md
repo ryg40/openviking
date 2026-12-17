@@ -87,6 +87,7 @@ hooks 关闭时 MCP 工具仍可用；自动召回和捕获需要 hooks。
 |------|------|----------|
 | 已安装插件但没有召回或捕获 | hooks 未信任或被禁用（例如更新之后），或插件被禁用 | 在 `/hooks` 中信任并启用 OpenViking 条目，再在 `/plugins` 中确认 `openviking-memory`。 |
 | MCP 工具调用报认证错误 | 当前 ovcli 配置中没有有效的 `api_key` | 修正 `~/.openviking/ovcli.conf` 并重启 Codex。 |
+| MCP 工具调用在 60 秒后超时 | 调用耗时超过 `mcpToolCallTimeoutMs` | 在 `ovcli.conf` 中调大 `plugin.mcpToolCallTimeoutMs`（毫秒）并重启 Codex；`timeoutMs` 更大时以它为准。 |
 | hooks 和 MCP 连到不同服务器 | 残留的 `OPENVIKING_*` 凭据环境变量覆盖了 ovcli.conf | 清除这些环境变量，或设置 `OPENVIKING_CREDENTIAL_SOURCE=cli`。 |
 
 ## 参见

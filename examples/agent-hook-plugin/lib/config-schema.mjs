@@ -33,6 +33,8 @@
  *               as `<name>Configured` and `recall-core` reads it from there.
  */
 
+import { MCP_TOOL_CALL_TIMEOUT } from "./credentials.mjs";
+
 export const CAPABILITIES = ["connection", "peer", "recall", "capture", "session", "debug"];
 
 /** @type {ReadonlyArray<object>} */
@@ -60,7 +62,8 @@ export const KNOBS = [
     capability: "connection",
   },
   { name: "mcpEnabled", type: "bool", default: true, capability: "connection" },
-  { name: "mcpToolCallTimeoutMs", type: "int", default: 60000, min: 1000, max: 600000, capability: "connection" },
+  // Limit of one MCP tool call. A larger `timeoutMs` wins.
+  { name: "mcpToolCallTimeoutMs", type: "int", ...MCP_TOOL_CALL_TIMEOUT, capability: "connection" },
   { name: "dataDir", type: "string", default: "", capability: "connection" },
 
   { name: "peerId", type: "string", default: "", env: "OPENVIKING_PEER_ID", aliases: ["peer_id"], workspace: "peer.id", capability: "peer" },

@@ -6,8 +6,14 @@ import { expandHome, userOvDir } from "./home.mjs";
 
 const DEFAULT_OVCLI_CONF_PATH = join(userOvDir(), "ovcli.conf");
 const DEFAULT_OV_CONF_PATH = join(userOvDir(), "ov.conf");
-const DEFAULT_TIMEOUT_MS = 15000;
-const MIN_TIMEOUT_MS = 1000;
+const REQUEST_TIMEOUT = { default: 15000, min: 1000, max: Infinity };
+
+/**
+ * Default and range of `mcpToolCallTimeoutMs`. `config-schema.mjs` declares the
+ * knob from these values; they live here because the agent-plugins bundle ships
+ * this module and not the schema.
+ */
+export const MCP_TOOL_CALL_TIMEOUT = { default: 60000, min: 1000, max: 600000 };
 
 function str(val, fallback = "") {
   if (typeof val === "string" && val.trim()) return val.trim();
@@ -328,10 +334,10 @@ function envFlag(env, name) {
   return raw === "1" || raw === "true" || raw === "yes";
 }
 
-function clampTimeout(value) {
-  const raw = str(value, "");
+function clampTimeout(value, limits) {
+  const raw = scalar(value);
   const parsed = raw ? Number(raw) : NaN;
-  return Math.max(MIN_TIMEOUT_MS, Math.floor(Number.isFinite(parsed) ? parsed : DEFAULT_TIMEOUT_MS));
+  return Math.min(limits.max, Math.max(limits.min, Math.floor(Number.isFinite(parsed) ? parsed : limits.default)));
 }
 
 /**
@@ -341,7 +347,8 @@ function clampTimeout(value) {
  * means vendoring the knob schema and the workspace layers — a closure the
  * portable agent-plugins bundle would carry in git to send one HTTP header.
  * This is the same connection plus what a proxy adds to it: the User-Agent,
- * the request timeout, and the debug log.
+ * the request timeout, the tool call timeout (the one `plugin` knob a proxy
+ * needs), and the debug log.
  *
  * The api_key ends at `server.root_api_key` even when ovcli.conf pinned the
  * chain to itself. A portable package has no installer to migrate anyone, so
@@ -367,7 +374,11 @@ export function buildProxyConnection(harness, { env = process.env, manifestUrl =
     hasApiKey: connection.hasApiKey,
     cliPath: connection.cliPath,
     ovPath: connection.ovPath,
-    timeoutMs: clampTimeout(env.OPENVIKING_TIMEOUT_MS),
+    timeoutMs: clampTimeout(env.OPENVIKING_TIMEOUT_MS, REQUEST_TIMEOUT),
+    mcpToolCallTimeoutMs: clampTimeout(
+      pluginSection(connection.cliFile, name).mcpToolCallTimeoutMs,
+      MCP_TOOL_CALL_TIMEOUT,
+    ),
     debug: envFlag(env, "OPENVIKING_DEBUG"),
     debugLogPath: str(env.OPENVIKING_DEBUG_LOG)
       || join(userOvDir(), "logs", `${name}.log`),

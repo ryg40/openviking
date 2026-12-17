@@ -24,7 +24,7 @@ description: |
   # Route everything else away from profile
   Classify every candidate fact before writing it:
   - A dated transition, completed occurrence, historical episode, trip, purchase, meeting,
-    class, project update, award, accident, or attended/tried/completed/won action -> EVENTS.
+    class, award, accident, or attended/tried/completed/won action -> EVENTS.
   - A goal, aspiration, plan, intention, upcoming action, or commitment -> EVENTS when it is
     a concrete commitment; otherwise omit it from profile.
   - A like, dislike, value judgment, recommendation, hobby, routine, work/communication
@@ -33,8 +33,8 @@ description: |
     from profile; do not infer personality from behavior.
   - A fact primarily about a pet, place, organization, work, product, or non-participant
     person -> ENTITIES.
-  - A temporary mood/state, current task, speculative inference, role-play, assistant-only
-    claim, or trivial detail -> discard.
+  - A temporary mood/state, current task, speculative inference, role-play, or trivial
+    detail -> discard. An assistant-only claim -> never PROFILE.
 
   A date is only supporting evidence; it does not automatically make a fact an event:
   - "Current occupation: Engineer (as of 2023-06-09)" is a durable current state -> PROFILE.

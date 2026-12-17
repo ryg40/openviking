@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { accessSync, constants, existsSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readFile, readdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -108,7 +108,13 @@ test("invalid registry fails loudly without overwriting it", async () => {
   assert.equal(await readFile(registry, "utf8"), "{invalid");
 });
 
-test("a registry write failure restores the previous managed copy", async () => {
+// Root passes every mode check, unless it runs without the CAP_DAC_* capabilities.
+function rootCanAccess(path, mode) {
+  if (process.getuid?.() !== 0) return false;
+  try { accessSync(path, mode); return true; } catch { return false; }
+}
+
+test("a registry write failure restores the previous managed copy", async (t) => {
   const root = await mkdtemp(join(tmpdir(), "ov-kimi-rollback-"));
   const source = join(root, "source");
   const home = join(root, "home");
@@ -128,6 +134,10 @@ test("a registry write failure restores the previous managed copy", async () => 
   await writeFile(registry, originalRegistry);
 
   const release = await refuseRegistryWrites(plugins, registry);
+  if (rootCanAccess(plugins, constants.W_OK)) {
+    await release();
+    return t.skip("chmod cannot revoke write access from root");
+  }
   const result = await run("install", home, source);
   await release();
 

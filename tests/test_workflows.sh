@@ -213,8 +213,8 @@ def development_build_result(expression, event, ref):
 SCANNER_INSTALL = '''set -eu
 version=$(sed -n 's/^BETTERLEAKS_VERSION=//p' scripts/scan.sh)
 case "$(uname -s)/$(uname -m)" in
-  Linux/x86_64) platform=linux_x64; sum=f8b185a39ffcece2a1ca82bf3a4e7435cd81963ffd16b7a9128daf75f35f6de7; verify="sha256sum -c" ;;
-  Darwin/arm64) platform=darwin_arm64; sum=83dd7eaab13d44a1e8e347a17064cdef153a1478db473276d41b38d55613d3f2; verify="shasum -a 256 -c" ;;
+  Linux/x86_64) platform=linux_x64; sum=08300905d9c526a19712779ba05084a734ed9fdcc633da72a8ec4a708a6ba2ac; verify="sha256sum -c" ;;
+  Darwin/arm64) platform=darwin_arm64; sum=66b4ee570aeb0a8183503c89f39c5f619a526756ddc07ceaf67e7903754b7fce; verify="shasum -a 256 -c" ;;
   *) echo "no pinned Betterleaks archive for $(uname -s)/$(uname -m)" >&2; exit 1 ;;
 esac
 archive="betterleaks_${version}_$platform.tar.gz"

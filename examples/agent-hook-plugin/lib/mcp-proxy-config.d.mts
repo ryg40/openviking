@@ -24,6 +24,8 @@ export interface McpProxyConfig {
   peerId: string;
   userAgent: string;
   timeoutMs: number;
+  /** Limit of a `tools/call`; never below `timeoutMs`. */
+  mcpToolCallTimeoutMs: number;
   debug: boolean;
   debugLogPath: string;
   credentialSource: string;
@@ -43,6 +45,7 @@ export function toMcpProxyConfig(
     recallPeerScope?: string;
     userAgent?: string;
     timeoutMs?: number;
+    mcpToolCallTimeoutMs?: number;
     debug?: boolean;
     debugLogPath?: string;
   },

@@ -42,16 +42,19 @@
 # scripts/upstream-base is accepted.
 # Content does not switch the scan off: a "gitleaks:allow" or
 # "betterleaks:allow" comment does not hide a finding, and Betterleaks reads no
-# .gitleaksignore or .betterleaksignore of the repository.
+# ignore file and no configuration of the repository or of the environment.
 #
 # Exit: 0 clean, 1 finding, 2 usage or tool error.
 #
-# Needs: a POSIX shell with od and readlink, Git 2.5 or later (tested with
-# 2.39.5), and the Betterleaks binary at the version of BETTERLEAKS_VERSION.
-# The mode image also needs docker.
+# Needs: a POSIX shell with od and readlink, Git 2.10 or later (tested with
+# 2.39.5), Python 3 with its standard library, and the Betterleaks binary at
+# the version of BETTERLEAKS_VERSION.
+# The mode image also needs docker, and gzip or zstd when docker save writes
+# layers in that compression.
 #
 # Environment:
-#   BETTERLEAKS_BIN   name or path of the Betterleaks binary (default betterleaks)
+#   BETTERLEAKS_BIN   name or path of the Betterleaks binary (default betterleaks;
+#                     betterleaks-<version> on PATH is used before the default)
 #   SCAN_REF          the ref that sets the default level, for example
 #                     refs/tags/portable-v1 (default: the current branch and tags)
 #   SCAN_NAME_PREFIX  name prefix of the helper container of the mode image
@@ -62,7 +65,7 @@
 
 set -eu
 
-BETTERLEAKS_VERSION=1.9.0
+BETTERLEAKS_VERSION=2.0.3
 BETTERLEAKS_BIN=${BETTERLEAKS_BIN:-betterleaks}
 SCAN_NAME_PREFIX=${SCAN_NAME_PREFIX:-scan-}
 # Paths of the deny lists, relative to the repository root. A deny list contains
@@ -120,7 +123,7 @@ case $level in
 esac
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/scan.XXXXXX")
-# Use the resolved path, so that each path in the report starts with $work.
+# Use the resolved, absolute path: the scans change the directory.
 work=$(CDPATH='' cd -- "$work" && pwd -P)
 export_cid=
 cleanup() {
@@ -134,33 +137,77 @@ trap 'exit 130' INT TERM
 # --- scanner engine ---------------------------------------------------------
 
 # select_engine: the Betterleaks binary must exist and have the pinned version.
-# The version output may start with "v".
+# The version output may start with "v". The default name gives way to
+# betterleaks-<version>, so another version can keep the plain name.
 select_engine() {
+    if [ "$BETTERLEAKS_BIN" = betterleaks ] && command -v "betterleaks-$BETTERLEAKS_VERSION" >/dev/null 2>&1; then
+        BETTERLEAKS_BIN=betterleaks-$BETTERLEAKS_VERSION
+    fi
     command -v "$BETTERLEAKS_BIN" >/dev/null 2>&1 ||
         die "no Betterleaks binary $BETTERLEAKS_BIN; install Betterleaks $BETTERLEAKS_VERSION or set BETTERLEAKS_BIN"
+    command -v python3 >/dev/null 2>&1 || die "python3 is required"
+    case $BETTERLEAKS_BIN in
+        /*) ;;
+        */*) BETTERLEAKS_BIN=$(pwd -P)/$BETTERLEAKS_BIN ;;
+    esac
     v=$("$BETTERLEAKS_BIN" version 2>/dev/null || true)
     [ "${v#v}" = "$BETTERLEAKS_VERSION" ] || die "Betterleaks binary is ${v:-unknown}, need $BETTERLEAKS_VERSION"
 }
 
 # gl <betterleaks-command> <argument>...: Betterleaks with the common options.
-# The report goes to stdout.
-# --ignore-gitleaks-allow: a "gitleaks:allow" or "betterleaks:allow" comment
+# One line for each finding goes to stdout: rule, file, line, commit (tab
+# separated). An incomplete scan is an error.
+# --no-allow-signatures: a "gitleaks:allow" or "betterleaks:allow" comment
 # does not hide a finding.
-# --gitleaks-ignore-path: an empty directory, so that no .gitleaksignore or
-# .betterleaksignore of the current directory applies. Betterleaks also reads
-# an ignore file in <source>; in git mode the source is the Git directory, not
-# the working tree (see require_repo), and in dir mode it is a directory of
-# this script.
+# --ignore-file= --validate=false --analyze=false: no variable of the
+# environment (BETTERLEAKS_IGNORE_FILE, BETTERLEAKS_VALIDATE,
+# BETTERLEAKS_ANALYZE) hides a finding or sends one to a provider.
 # --max-decode-depth 5: decode encoded text (for example base64) up to 5 times.
-# --max-archive-depth 3: scan into archives, nested up to 3 levels. A later
-# argument of a caller replaces the value.
 gl() {
     c=$1; shift
-    "$BETTERLEAKS_BIN" "$c" --no-banner --no-color --log-level error --redact --exit-code 0 \
-        --max-decode-depth 5 --max-archive-depth 3 \
-        --ignore-gitleaks-allow --gitleaks-ignore-path "$work/no-ignore" \
-        --config "$work/config.toml" --report-format template \
-        --report-template "$work/report.tmpl" --report-path - "$@"
+    rm -f "$work/report.jsonl"
+    "$BETTERLEAKS_BIN" "$c" --silent --no-color --log-level error --redact --exit-code 0 \
+        --max-decode-depth 5 --no-allow-signatures --ignore-file= --validate=false --analyze=false \
+        --config "$work/config.toml" --output "$work/report.jsonl" "$@" || return 1
+    python3 -I - "$work/report.jsonl" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as report:
+    records = [json.loads(line) for line in report]
+scan = records.pop()["scan"]
+if scan["state"] != "complete" or scan["num_findings"] != len(records):
+    sys.exit("scan: error: Betterleaks did not complete the scan")
+for record in records:
+    finding = record["finding"]
+    location = finding["location"]
+    path = location["path"]
+    # A control character in a path must not split the line.
+    fields = [finding["rule_id"], path[2:] if path.startswith("./") else path, str(location.get("start_line", "")),
+              finding.get("attributes", {}).get("git.sha", "")]
+    line = "\t".join("".join(c if c >= " " else "?" for c in field) for field in fields)
+    sys.stdout.buffer.write(line.encode("utf-8", "replace") + b"\n")
+PY
+}
+
+# gl_files <depth> <directory>: scan the files of <directory>, and archives
+# nested up to <depth> levels. The paths in the result are relative to
+# <directory>. --redact also masks a found value in a path.
+gl_files() {
+    (cd -- "$2" && gl filesystem --max-archive-depth "$1" .)
+}
+
+# gl_patch <git command> <argument>...: scan the lines that the patch of "git
+# log" or "git diff" adds. The options undo each setting of a Git configuration
+# that changes the form of a patch or leaves content out.
+gl_patch() {
+    rm -f "$work/git.failed"
+    c=$1; shift
+    [ "$c" != log ] || set -- --pretty=medium --no-decorate --no-notes --no-show-signature "$@"
+    { git --no-replace-objects -c log.showRoot=true -c diff.renames=true "$c" -p -U0 --no-color \
+        --no-ext-diff --no-textconv --submodule=short --src-prefix=a/ --dst-prefix=b/ "$@" ||
+        : >"$work/git.failed"; } | gl stdin --git-diff || return 1
+    [ ! -e "$work/git.failed" ]
 }
 
 # --- configuration ------------------------------------------------------------
@@ -170,15 +217,7 @@ build_config() {
     [ -f "$deny_file" ] || die "missing $deny_file"
     [ -f "$regex_file" ] || die "missing $regex_file"
     read_upstream
-    # The allowlists of .gitleaks.toml are for secrets. Limit each top-level
-    # allowlist to the secret rules, so that no allowlist hides a host value.
-    ! grep -q '^[[:space:]]*targetRules' "$base_config" ||
-        die ".gitleaks.toml: do not set targetRules; scripts/scan.sh sets it"
-    ids=$(awk '/^\[\[rules\]\]/ { r = 1; next } /^\[/ { r = 0 }
-        r && /^id = / { sub(/^id = /, ""); printf "%s%s", sep, $0; sep = ", " }' "$base_config")
-    [ -n "$ids" ] || die ".gitleaks.toml has no rule"
-    awk -v ids="$ids" '{ print } /^\[\[allowlists\]\][[:space:]]*$/ { print "targetRules = [" ids "]" }' \
-        "$base_config" >"$work/config.toml"
+    translate_config "$base_config" >"$work/config.toml" || die ".gitleaks.toml: format error"
     : >"$work/patterns"
     # The rule ids: host-value-<n> for the tracked list, host-value-local-<n>
     # for the local list.
@@ -196,15 +235,129 @@ build_config() {
         case $re in *"'''"*) die "$REGEX_REL: the regex of $name contains three quotes" ;; esac
         printf 'host-value-%s\t%s (regex)\n' "$name" "$name" >>"$work/patterns"
         printf 'host-value-%s\t%s\n' "$name" "$(printf '%s' "$sample" | tr '_-' '.:')" >>"$work/samples"
-        printf "\n[[rules]]\nid = \"host-value-%s\"\ndescription = \"host value: %s\"\nregex = '''%s'''\nsecretGroup = 1\n" \
+        printf "\n[[rules]]\nid = \"host-value-%s\"\ndescription = \"host value: %s\"\nregex = '''%s'''\nvalueGroup = 1\n" \
             "$name" "$name" "$re" >>"$work/config.toml"
     done <"$regex_file"
     # The deny lists and the regex list together must give at least one rule.
     [ -s "$work/patterns" ] || die "no host-value rule in $DENY_REL, $LOCAL_DENY_REL and $REGEX_REL"
-    # One line for each finding: rule, file, line, commit (tab separated).
-    printf '%s\n' '{{- range . }}{{ .RuleID }}	{{ .File }}	{{ .StartLine }}	{{ .Commit }}{{ "\n" }}{{- end }}' \
-        >"$work/report.tmpl"
-    mkdir "$work/no-ignore"
+}
+
+# translate_config <file>: .gitleaks.toml has the format of gitleaks; write it
+# in the format of Betterleaks 2, which knows neither "entropy" nor allowlists.
+# Both become filter expressions: true drops the finding. The top-level
+# allowlists are for secrets, so they do not apply to a host-value rule.
+# A field, a table or a value that this code does not know stops the scan.
+translate_config() {
+    python3 -I - "$1" <<'PY'
+import json
+import re
+import sys
+
+STRING = r"""'''(?:(?!''').)*'''|"(?:[^"\\]|\\.)*\""""
+RULE = {"id", "description", "regex", "path", "keywords", "tags", "entropy", "secretGroup"}
+ALLOW = {"description", "condition", "regexTarget", "paths", "regexes", "stopwords"}
+LISTS = {"keywords", "tags", "paths", "regexes", "stopwords"}
+
+
+def stop(number, text):
+    sys.exit(f"scan: error: .gitleaks.toml:{number}: {text}")
+
+
+def string(text):
+    return text[3:-3] if text.startswith("'''") else json.loads(text)
+
+
+# Text for TOML and for an expression: both read the escapes of JSON.
+def quote(value):
+    return json.dumps(value, ensure_ascii=False)
+
+
+def skip(allow):
+    parts = []
+    if "paths" in allow:
+        parts.append(f'matchesAny(attributes["path"], {quote(allow["paths"])})')
+    if "regexes" in allow:
+        target = allow.get("regexTarget", "secret")
+        parts.append(f"matchesAny(finding[{quote(target)}], {quote(allow['regexes'])})")
+    if "stopwords" in allow:
+        parts.append(f'containsAny(finding["secret"], {quote(allow["stopwords"])})')
+    return "(" + (" && " if allow.get("condition") == "AND" else " || ").join(parts) + ")"
+
+
+top, rules, shared = {}, [], []
+table, fields = top, {"title"}
+key = items = None
+with open(sys.argv[1], encoding="utf-8") as config:
+    for number, line in enumerate(config, 1):
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if items is not None:
+            if line == "]":
+                table[key], items = items, None
+            elif re.fullmatch(f"(?:{STRING}),?", line):
+                items.append(string(line.rstrip(",")))
+            else:
+                stop(number, "unknown list item")
+            continue
+        if line.startswith("["):
+            table = {}
+            if line == "[[rules]]":
+                fields = RULE
+                rules.append((number, table, []))
+            elif line == "[[allowlists]]":
+                fields = ALLOW
+                shared.append((number, table))
+            elif line == "[[rules.allowlists]]" and rules:
+                fields = ALLOW
+                rules[-1][2].append((number, table))
+            else:
+                stop(number, "unknown table")
+            continue
+        key, _, value = (part.strip() for part in line.partition("="))
+        if key not in fields or key in table:
+            stop(number, "unknown or repeated field")
+        if key in LISTS:
+            if value == "[":
+                items = []
+            elif re.fullmatch(rf"\[\s*(?:{STRING})(?:\s*,\s*(?:{STRING}))*\s*,?\s*\]", value):
+                table[key] = [string(text) for text in re.findall(STRING, value)]
+            else:
+                stop(number, "unknown list")
+        elif key in ("entropy", "secretGroup"):
+            if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", value):
+                stop(number, "unknown number")
+            table[key] = value
+        elif re.fullmatch(STRING, value):
+            table[key] = string(value)
+        else:
+            stop(number, "unknown value")
+if items is not None or not rules:
+    stop(number, "open list or no rule")
+for number, allow in shared + [entry for rule in rules for entry in rule[2]]:
+    if (not any(allow.get(name) for name in ("paths", "regexes", "stopwords"))
+            or allow.get("condition", "OR") not in ("AND", "OR")
+            or allow.get("regexTarget", "secret") not in ("secret", "match", "line")):
+        stop(number, "unknown allowlist")
+
+out = []
+if shared:
+    expression = " || ".join(skip(allow) for _, allow in shared)
+    out.append("filter = " + quote(f'not (finding["rule_id"] startsWith "host-value-") && ({expression})'))
+for number, rule, allows in rules:
+    if not rule.get("id") or rule["id"].startswith("host-value-"):
+        stop(number, "bad rule id")
+    parts = [skip(allow) for _, allow in allows]
+    if "entropy" in rule:
+        parts.append(f'entropy(finding["secret"]) <= {float(rule.pop("entropy"))}')
+    out.append("\n[[rules]]")
+    if "secretGroup" in rule:
+        out.append("valueGroup = " + rule.pop("secretGroup"))
+    out += [f"{name} = {quote(value)}" for name, value in rule.items()]
+    if parts:
+        out.append("filter = " + quote(" || ".join(parts)))
+sys.stdout.buffer.write(("\n".join(out) + "\n").encode())
+PY
 }
 
 # add_deny <file> <relative path> <rule id prefix>: one rule for each pattern.
@@ -250,15 +403,13 @@ read_upstream() {
 # --- repository helpers ---------------------------------------------------------
 
 repo_top=
-git_dir=
 require_repo() {
     [ -z "$repo_top" ] || return 0
     repo_top=$(git rev-parse --show-toplevel 2>/dev/null) || die "not inside a Git working tree"
     repo_top=$(CDPATH='' cd -- "$repo_top" && pwd -P)
     # A hook gets the index of the commit in GIT_INDEX_FILE: a relative
     # ".git/index", or a temporary index for "git commit -a" and
-    # "git commit <path>". Make it absolute before the cd below; the Git
-    # commands of Betterleaks read it.
+    # "git commit <path>". Make it absolute before the cd below.
     if [ -n "${GIT_INDEX_FILE:-}" ]; then
         case $GIT_INDEX_FILE in
             /*) ;;
@@ -266,14 +417,8 @@ require_repo() {
         esac
         export GIT_INDEX_FILE
     fi
-    # The Git commands below run at the top of the working tree. There a
-    # relative --git-dir is relative to the current directory in each Git
-    # version, so --path-format=absolute (Git 2.31) is not needed.
+    # The Git commands below run at the top of the working tree.
     cd -- "$repo_top"
-    # Betterleaks git runs on the Git directory of this working tree (its HEAD
-    # and index). A .gitleaksignore in the working tree then does not apply.
-    git_dir=$(git rev-parse --git-dir)
-    git_dir=$(CDPATH='' cd -- "$git_dir" && pwd -P)
 }
 
 # upstream_edited: 0 when scripts/upstream-base of the checkout that holds
@@ -443,17 +588,16 @@ scan_tree() {
         printf 'P\t%s\n' "${f#*/}"
         od -An -tx1 -v -N 264 <"$work/tree/$f"
     done | join_hex | classify >>"$work/findings"
-    gl dir "$work/tree" >"$work/raw" || die "Betterleaks failed"
-    strip_prefix "$work/tree/" <"$work/raw" | strip_prefix worktree/ | strip_prefix index/ |
+    gl_files 3 "$work/tree" >"$work/raw" || die "Betterleaks failed"
+    strip_prefix worktree/ <"$work/raw" | strip_prefix index/ |
         map_meta | sort -u >>"$work/findings"
 }
 
 scan_staged() {
     require_repo
-    # Betterleaks --pre-commit runs its own "git diff --staged" and takes no Git
-    # option; that diff shows no content of a file that Git treats as binary.
-    # The dir scan below reads the staged blob of each such file.
-    gl git --pre-commit --staged "$git_dir" >>"$work/findings" || die "Betterleaks failed"
+    # "git diff" shows no content of a file that Git treats as binary. The file
+    # scan below reads the staged blob of each such file, also in an archive.
+    gl_patch diff --cached >>"$work/findings" || die "Betterleaks or git diff failed"
     # The policy check reads the files of the staged changes: each file of the
     # index that is new or changed against HEAD. The modes history and tree
     # check the files that are already in a commit.
@@ -475,12 +619,12 @@ scan_staged() {
         mkdir -p "$work/staged/files/$(dirname -- "$path")"
         git cat-file blob "$id" >"$work/staged/files/$path"
     done
-    gl dir "$work/staged" >"$work/raw" || die "Betterleaks failed"
-    strip_prefix "$work/staged/" <"$work/raw" | map_meta | strip_prefix files/ >>"$work/findings"
+    gl_files 3 "$work/staged" >"$work/raw" || die "Betterleaks failed"
+    map_meta <"$work/raw" | strip_prefix files/ >>"$work/findings"
 }
 
 # scan_commits <range>: the messages, the file names and the new blobs of the
-# commits in <range>. Betterleaks reads neither messages nor names in git mode.
+# commits in <range>. Betterleaks reads neither messages nor names in a patch.
 scan_commits() {
     rm -rf "$work/hist"
     mkdir -p "$work/hist/meta"
@@ -499,8 +643,8 @@ scan_commits() {
             a[5] != "D" && a[2] != "160000" { print a[4], $2, c }' "$work/diff" >>"$work/blobs"
     done <"$work/commits"
     classify_blobs "$work/blobs"
-    gl dir "$work/hist/meta" >"$work/raw" || die "Betterleaks failed"
-    strip_prefix "$work/hist/" <"$work/raw" | map_meta >>"$work/findings"
+    gl_files 3 "$work/hist" >"$work/raw" || die "Betterleaks failed"
+    map_meta <"$work/raw" >>"$work/findings"
 }
 
 # scan_history [<range>]: without <range>, HEAD without the commits of the
@@ -517,11 +661,12 @@ scan_history() {
     set -f
     # shellcheck disable=SC2086 # <range> is a list of git log arguments
     n=$(git rev-list --count $range) || die "git rev-list $range failed"
-    set +f
     echo "scan: history $range: $n commit(s)" >&2
     # --text: git log -p shows the content of a file that Git treats as binary
     # (a NUL byte, a PNG header), not "Binary files differ".
-    gl git --log-opts="--text $range" "$git_dir" >>"$work/findings" || die "Betterleaks failed"
+    # shellcheck disable=SC2086
+    gl_patch log --text $range >>"$work/findings" || die "Betterleaks or git log failed"
+    set +f
     scan_commits "$range"
 }
 
@@ -530,15 +675,38 @@ scan_image() {
     docker image inspect "$1" >/dev/null 2>&1 || die "image $1 is not present locally"
     export_cid=$(docker create --network none --name "${SCAN_NAME_PREFIX}export-$$" "$1" /scan-no-command) ||
         die "cannot create a container of $1"
-    docker export -o "$work/rootfs.tar" "$export_cid"
+    mkdir "$work/rootfs"
+    docker export -o "$work/rootfs/rootfs.tar" "$export_cid"
     docker rm -f "$export_cid" >/dev/null
     export_cid=
-    gl dir --max-archive-depth 1 "$work/rootfs.tar" >"$work/raw" || die "Betterleaks failed"
+    gl_files 1 "$work/rootfs" >"$work/raw" || die "Betterleaks failed"
     strip_archive <"$work/raw" >>"$work/findings"
+}
+
+# plain_layer <path> <digest> <output>: write one layer of $work/image.tar as a
+# plain tar. docker save writes plain, gzip or zstd layers; it depends on the
+# image store. <digest> is the RootFS entry, the SHA-256 of the plain tar, so
+# a damaged layer, an unknown compression or a wrong layer stops the scan.
+plain_layer() {
+    tar -xOf "$work/image.tar" "$1" >"$work/layer.raw" || die "cannot read layer $1"
+    case $(od -An -tx1 -N4 "$work/layer.raw" | tr -d ' \n') in
+        1f8b*) unpack=gzip ;;
+        28b52ffd) unpack=zstd ;;
+        *) unpack= ;;
+    esac
+    if [ -z "$unpack" ]; then
+        mv "$work/layer.raw" "$3"
+    else
+        command -v "$unpack" >/dev/null 2>&1 || die "layer $1 needs $unpack, which is not installed"
+        "$unpack" -dc <"$work/layer.raw" >"$3" || die "cannot decompress layer $1"
+        rm -f "$work/layer.raw"
+    fi
+    [ "sha256:$(sha256_file "$3")" = "$2" ] || die "layer $1 is damaged or in an unknown format: its content is not $2"
 }
 
 # The layers of <reference> after the layers of <base>. Each layer is a tar
 # file; Betterleaks reads it as an archive, so no file of the image is unpacked.
+# The base layers give only their file names (base.members).
 scan_layers() {
     command -v docker >/dev/null 2>&1 || die "mode image needs docker"
     for i in "$1" "$2"; do
@@ -558,17 +726,26 @@ scan_layers() {
     mkdir "$work/layers"
     # layer.list: the add-on layer files in RootFS order (filter_third_party).
     : >"$work/layer.list"
-    base_image=$2
+    : >"$work/base.members"
+    [ "$(wc -l <"$work/layer.paths")" -eq "$(wc -l <"$work/layers.image")" ] ||
+        die "docker save does not list each layer of $1"
     n=0
     while IFS= read -r path; do
         n=$((n + 1))
-        [ "$n" -gt "$nbase" ] || continue
-        tar -xOf "$work/image.tar" "$path" >"$work/layers/layer-$n.tar"
+        digest=$(sed -n "${n}p" "$work/layers.image")
+        if [ "$n" -le "$nbase" ]; then
+            plain_layer "$path" "$digest" "$work/base.tar"
+            tar -tf "$work/base.tar" >"$work/base.names" || die "cannot list layer $path"
+            sed 's|^\./||' "$work/base.names" >>"$work/base.members"
+            rm -f "$work/base.tar"
+            continue
+        fi
+        plain_layer "$path" "$digest" "$work/layers/layer-$n.tar"
         printf '%s\n' "$work/layers/layer-$n.tar" >>"$work/layer.list"
     done <"$work/layer.paths"
     rm -f "$work/image.tar"
     echo "scan: $((n - nbase)) add-on layer(s) of $n" >&2
-    gl dir --max-archive-depth 1 "$work/layers" >"$work/raw" || die "Betterleaks failed"
+    gl_files 1 "$work/layers" >"$work/raw" || die "Betterleaks failed"
     strip_archive <"$work/raw" >>"$work/findings"
 }
 
@@ -606,8 +783,18 @@ line_hash() {
 }
 
 # accepted <rule> <file> <line> <commit>: 0 if each copy of <file> is upstream
-# content for this finding.
+# content for this finding. Betterleaks names a file in an archive
+# <archive>!<member>: the archive must be an accepted upstream archive. A
+# tracked file with such a name, and a file of a commit, is not in an archive.
 accepted() {
+    case $2 in
+        *!*)
+            if [ -z "$4" ] && [ -z "$(git ls-files -- ":(literal)$2")" ]; then
+                accepted policy-archive "${2%%!*}" '' ''
+                return
+            fi
+            ;;
+    esac
     copies "$2" "$4" >"$work/copies"
     [ -s "$work/copies" ] || return 1
     while IFS='	' read -r kind loc; do
@@ -754,19 +941,6 @@ dpkg_index() {
         awk -v pkg="$p" 'NF >= 2 { print substr($0, index($0, $2)) "\t" pkg "\t" $1 }' "$f"
     done
 }
-# base_members: the file list of the base image (made once, on first use).
-base_members() {
-    [ ! -f "$work/base.members" ] || return 0
-    docker save -o "$work/base.tar" "$base_image"
-    tar -xf "$work/base.tar" -C "$work" manifest.json
-    tr -d '\n' <"$work/manifest.json" | sed 's/.*"Layers":\[\([^]]*\)\].*/\1/' |
-        tr ',' '\n' | tr -d '" ' | awk 'NF' >"$work/base.paths"
-    : >"$work/base.members"
-    while IFS= read -r path; do
-        tar -xOf "$work/base.tar" "$path" | tar -t | sed 's|^\./||' >>"$work/base.members"
-    done <"$work/base.paths"
-    rm -f "$work/base.tar"
-}
 # accepted_tp <path>: 0 if the file is third-party content (rules above).
 # Prints the class: venv, pyc, dpkg or base.
 accepted_tp() {
@@ -790,12 +964,12 @@ accepted_tp() {
         echo pyc
         return 0
     fi
-    base_members
     grep -qxF "$s" "$work/base.members" || return 1
     echo base
 }
 # filter_third_party: drop the accepted findings of the add-on layers. Reads
-# $work/layer.list (the layer files in order) and $base_image.
+# $work/layer.list (the layer files in order) and $work/base.members (the file
+# names of the base image).
 dropped_tp=0
 tp_detail=
 filter_third_party() {
@@ -855,9 +1029,8 @@ make_baseline() {
         rm -f -- "$l"
         printf '%s\n' "$t" >"$l"
     done
-    gl dir --max-archive-depth 0 "$work/base" >"$work/raw" || die "Betterleaks failed"
-    strip_prefix "$work/base/" <"$work/raw" |
-        awk -F '\t' '$1 ~ /^host-value-/ && $1 !~ /^host-value-local-/ { print $3 "\t" $2 }' |
+    gl_files 0 "$work/base" >"$work/raw" || die "Betterleaks failed"
+    awk -F '\t' '$1 ~ /^host-value-/ && $1 !~ /^host-value-local-/ { print $3 "\t" $2 }' "$work/raw" |
         sort -u >"$work/base.hits"
     : >"$work/hits"
     while IFS='	' read -r line file; do
@@ -888,8 +1061,7 @@ selftest() {
         printf 'loopback = %s.0.0.1 ::1\n' 127
         printf 'docs = %s.0.2.10 %s.51.100.7 %s.0.113.9 %s:db8::1\n' 192 198 203 2001
     } >"$work/selftest/clean.txt"
-    gl dir "$work/selftest" >"$work/raw0" || die "Betterleaks failed"
-    strip_prefix "$work/selftest/" <"$work/raw0" >"$work/raw"
+    gl_files 3 "$work/selftest" >"$work/raw" || die "Betterleaks failed"
     ok=0
     for line in 1 2 3; do
         grep -q "^github-pat	token.txt	$line	" "$work/raw" ||
@@ -944,7 +1116,7 @@ selftest_third_party() {
     tar -cf "$work/layers/layer-1.tar" -C "$s" app var usr
     printf '%s\n' "$work/layers/layer-1.tar" >"$work/layer.list"
     printf 'usr/local/lib/python3.13/ipaddress.py\n' >"$work/base.members"
-    gl dir --max-archive-depth 1 "$work/layers" >"$work/raw" || die "Betterleaks failed"
+    gl_files 1 "$work/layers" >"$work/raw" || die "Betterleaks failed"
     strip_archive <"$work/raw" >"$work/findings"
     filter_third_party "$s/uv.lock"
     ok=0

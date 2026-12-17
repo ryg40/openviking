@@ -38,10 +38,12 @@ def version(tag):
 
 def clean_env(home=None):
     # Do not forward keys, Git configuration, Docker auth, proxies or provider URLs.
+    # The caller removes its clones; background maintenance must not race that cleanup.
     env = {"PATH": os.environ.get("PATH", os.defpath), "LANG": "C.UTF-8",
            "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull,
-           "GIT_TERMINAL_PROMPT": "0", "GIT_CONFIG_COUNT": "1",
-           "GIT_CONFIG_KEY_0": "core.hooksPath", "GIT_CONFIG_VALUE_0": os.devnull}
+           "GIT_TERMINAL_PROMPT": "0", "GIT_CONFIG_COUNT": "2",
+           "GIT_CONFIG_KEY_0": "core.hooksPath", "GIT_CONFIG_VALUE_0": os.devnull,
+           "GIT_CONFIG_KEY_1": "maintenance.auto", "GIT_CONFIG_VALUE_1": "false"}
     if home:
         env.update(HOME=str(home), DOCKER_CONFIG=str(home / ".docker"),
                    XDG_CACHE_HOME=str(home / ".cache"))

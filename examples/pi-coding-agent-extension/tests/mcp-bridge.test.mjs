@@ -107,6 +107,22 @@ test("tool budget includes connection time and never replays a timed out write",
   assert.equal(count("tools/call"), 1);
 });
 
+test("a slow tool call outlives the request limit, and a hung handshake does not", async (t) => {
+  let hang = false;
+  const { bridge, cfg } = await fixture(t, async (message) => {
+    if (message.method === "initialize") return hang;
+    if (message.method === "tools/call") await delay(400);
+  });
+  Object.assign(cfg, { timeoutMs: 200, mcpToolCallTimeoutMs: 5000 });
+  await bridge.connect();
+  assert.equal((await bridge.callTool("echo", { ok: true })).content[0].text, '{"ok":true}');
+  hang = true;
+  cfg.apiKey = "rotated";
+  const start = performance.now();
+  await assert.rejects(bridge.callTool("echo", {}));
+  assert.ok(performance.now() - start < 1000);
+});
+
 test("cancelling one tool leaves another concurrent call usable", async (t) => {
   const { bridge, count } = await fixture(t, (message) => message.method === "tools/call" && message.params.arguments.hang);
   await bridge.connect();

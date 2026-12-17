@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Writable } from "node:stream";
 import test from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 
 import { createOpenVikingMcpProxy } from "../agent-hook-plugin/lib/mcp-proxy-core.mjs";
 import { readRequestBody } from "./testing/support.mjs";
@@ -464,19 +465,22 @@ test("DELETEs the upstream MCP session on close", async () => {
   });
 });
 
+// Stalls until aborted, like a real signal-aware fetch against a slow server.
+function stalledFetch(_url, { signal } = {}) {
+  return new Promise((_resolve, reject) => {
+    signal.addEventListener("abort", () => {
+      const err = new Error("This operation was aborted");
+      err.name = "AbortError";
+      reject(err);
+    });
+  });
+}
+
 test("an aborted request maps to -32004 naming the timeout budget", async () => {
   const { proxy, messages } = makeProxy({
     url: "http://127.0.0.1:1933/mcp",
     configOverrides: { timeoutMs: 40 },
-    // Stalls until aborted, like a real signal-aware fetch against a slow server.
-    fetchImpl: (_url, { signal } = {}) =>
-      new Promise((_resolve, reject) => {
-        signal.addEventListener("abort", () => {
-          const err = new Error("This operation was aborted");
-          err.name = "AbortError";
-          reject(err);
-        });
-      }),
+    fetchImpl: stalledFetch,
   });
   await proxy.handleMessage({ jsonrpc: "2.0", id: 7, method: "initialize", params: {} });
   const [res] = await messages();
@@ -486,6 +490,41 @@ test("an aborted request maps to -32004 naming the timeout budget", async () => 
   assert.match(res.error.message, /OPENVIKING_TIMEOUT_MS/);
   assert.equal(res.error.data.timeoutMs, 40);
   assert.equal(res.error.data.mcpUrl, "http://127.0.0.1:1933/mcp");
+});
+
+test("a slow tools/call outlives the request limit, also when a new session retries it", async () => {
+  let calls = 0;
+  await withServer(async (_req, res, { body: message }) => {
+    if (message.method === "tools/call") {
+      calls += 1;
+      if (calls === 1) {
+        res.writeHead(404).end();
+        return;
+      }
+      await delay(300);
+    }
+    res.writeHead(200, { "content-type": "application/json", "mcp-session-id": `sid-${calls}` });
+    res.end(JSON.stringify(jsonRpc(message.id, { method: message.method })));
+  }, async ({ url }) => {
+    const { proxy, messages } = makeProxy({ url, configOverrides: { timeoutMs: 100, mcpToolCallTimeoutMs: 5000 } });
+    await proxy.handleMessage({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} });
+    await proxy.handleMessage({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "remember" } });
+    assert.deepEqual((await messages()).at(-1), jsonRpc(2, { method: "tools/call" }));
+    assert.equal(calls, 2);
+  });
+});
+
+test("only tools/call gets the tool limit; each error reports the limit that ran out", async () => {
+  const { proxy, messages } = makeProxy({
+    url: "http://127.0.0.1:1933/mcp",
+    configOverrides: { timeoutMs: 50, mcpToolCallTimeoutMs: 150 },
+    fetchImpl: stalledFetch,
+  });
+  for (const [id, method] of ["initialize", "tools/list", "tools/call"].entries()) {
+    await proxy.handleMessage({ jsonrpc: "2.0", id, method, params: {} });
+  }
+  const errors = (await messages()).map(({ error }) => [error.code, error.data.timeoutMs]);
+  assert.deepEqual(errors, [[-32004, 50], [-32004, 50], [-32004, 150]]);
 });
 
 test("a genuine connection failure still maps to -32001", async () => {

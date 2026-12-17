@@ -23,7 +23,8 @@ const checkout = mkdtempSync(join(tmpdir(), "openviking-checkout-"));
 process.on("exit", () => rmSync(checkout, { recursive: true, force: true }));
 cpSync(resolve(dirname(fileURLToPath(import.meta.url)), ".."), join(checkout, "examples"), {
   recursive: true,
-  filter: (source) => basename(source) !== "node_modules",
+  // A test file that runs sync.mjs at the same time renames its .tmp files away.
+  filter: (source) => basename(source) !== "node_modules" && !source.endsWith(".tmp"),
 });
 writeFileSync(join(checkout, ".git"), "gitdir: .\n");
 

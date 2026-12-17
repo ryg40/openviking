@@ -18,10 +18,11 @@ import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { MCP_TOOL_CALL_TIMEOUT } from "../agent-hook-plugin/lib/credentials.mjs";
 import { stripJsonc, updateOpencodeConfig } from "./lib/install/jsonc-edit.mjs";
 import { expectExit, runHookScript } from "./testing/support.mjs";
 
-const PROXY = "/home/u/.openviking/opencode-mcp-proxy/openviking/servers/mcp-proxy.mjs";
+const PROXY = "/opencode-mcp-proxy/openviking/servers/mcp-proxy.mjs";
 const SPEC = "@openviking/opencode-plugin";
 
 /** What the config parses to once the comments and trailing commas are gone. */
@@ -124,12 +125,13 @@ test("the MCP server lands inside an existing mcp object, beside its siblings", 
 
   const data = parse(next);
   assert.deepEqual(data.mcp.other.environment, { NESTED: { deeper: true } });
-  assert.deepEqual(data.mcp.openviking, {
+  const { timeout, ...entry } = data.mcp.openviking;
+  assert.deepEqual(entry, {
     type: "local",
     command: ["node", PROXY],
     enabled: true,
-    timeout: 15000,
   });
+  assert.ok(timeout >= MCP_TOOL_CALL_TIMEOUT.default, "the host must not end a tool call the proxy still waits for");
   assert.equal(data.openviking, undefined, "the server must not be added at the top level");
 });
 

@@ -77,10 +77,11 @@ export function createMcpBridge({ readConfig, clientInfo = { name: "openviking-p
   async function callTool(name, args, { signal } = {}) {
     signal?.throwIfAborted();
     const cfg = readConfig();
-    const timeout = cfg.timeoutMs || DEFAULT_TIMEOUT_MS;
+    const requestTimeout = cfg.timeoutMs || DEFAULT_TIMEOUT_MS;
+    const timeout = Math.max(requestTimeout, cfg.mcpToolCallTimeoutMs || 0);
     const deadline = AbortSignal.timeout(timeout);
     const callSignal = signal ? AbortSignal.any([signal, deadline]) : deadline;
-    const current = open(cfg, Math.min(timeout, DEFAULT_HANDSHAKE_BUDGET_MS));
+    const current = open(cfg, Math.min(requestTimeout, DEFAULT_HANDSHAKE_BUDGET_MS));
     let result;
     try {
       const client = await waitFor(current.ready, callSignal);

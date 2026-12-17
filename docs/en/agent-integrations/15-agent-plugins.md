@@ -61,7 +61,7 @@ Use a User/Admin key for `/mcp`. The legacy `server.root_api_key` fallback does 
 
 Config file changes are picked up by the running proxy without a restart.
 
-Debugging: set `OPENVIKING_DEBUG=1` to write JSON lines to `~/.openviking/logs/agent-plugins.log` (override the path with `OPENVIKING_DEBUG_LOG`). Set `OPENVIKING_TIMEOUT_MS` to change the 15s per-request timeout.
+Debugging: set `OPENVIKING_DEBUG=1` to write JSON lines to `~/.openviking/logs/agent-plugins.log` (override the path with `OPENVIKING_DEBUG_LOG`). Set `OPENVIKING_TIMEOUT_MS` to change the 15s per-request timeout; a tool call gets 60s (`plugin.mcpToolCallTimeoutMs` in `ovcli.conf`, in milliseconds; a larger `OPENVIKING_TIMEOUT_MS` wins).
 
 ## Scope: hooks are intentionally absent
 

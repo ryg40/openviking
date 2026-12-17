@@ -9,8 +9,10 @@
  */
 
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve, sep } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -210,5 +212,45 @@ test("vendored proxy chain resolves: mcp-proxy.mjs imports exist", () => {
       existsSync(join(PLUGIN_ROOT, "servers", rel)),
       `mcp-proxy.mjs import missing: ${rel}`,
     );
+  }
+});
+
+test("a tool call that outlasts the general request limit still gets its answer", async () => {
+  const home = mkdtempSync(join(tmpdir(), "ov-agent-plugins-"));
+  const server = createServer(async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    const { id } = JSON.parse(body);
+    setTimeout(() => {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ jsonrpc: "2.0", id, result: { content: [{ type: "text", text: "saved" }] } }));
+    }, 1500);
+  });
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const proxy = spawn(process.execPath, [join(PLUGIN_ROOT, "servers", "mcp-proxy.mjs")], {
+    env: {
+      PATH: process.env.PATH,
+      HOME: home,
+      OPENVIKING_HOME: home,
+      OPENVIKING_URL: `http://127.0.0.1:${server.address().port}`,
+      OPENVIKING_TIMEOUT_MS: "1000",
+    },
+    stdio: ["pipe", "pipe", "inherit"],
+  });
+  const exited = new Promise((done) => proxy.once("exit", done));
+  try {
+    proxy.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "remember", arguments: {} } })}\n`);
+    let out = "";
+    for await (const chunk of proxy.stdout) {
+      out += chunk;
+      if (out.includes("\n")) break;
+    }
+    assert.equal(JSON.parse(out).result?.content[0].text, "saved", out);
+  } finally {
+    proxy.kill();
+    await exited;
+    server.closeAllConnections();
+    server.close();
+    rmSync(home, { recursive: true, force: true });
   }
 });

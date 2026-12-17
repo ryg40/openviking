@@ -143,7 +143,7 @@ class Tests(unittest.TestCase):
             env = update.clean_env()
         for name in ("OPENAI_API_KEY", "DOCKER_HOST", "COMPOSE_TEST_DIR"):
             self.assertNotIn(name, env)
-        self.assertEqual(env["GIT_CONFIG_COUNT"], "1")
+        self.assertEqual(env["GIT_CONFIG_COUNT"], "2")
 
     def test_workdir_rejects_checkout_symlink_and_ancestor(self):
         for target in (ROOT, ROOT / "data", ROOT.parent):

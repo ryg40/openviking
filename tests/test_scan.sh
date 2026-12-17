@@ -98,6 +98,65 @@ expect_status "a synthetic token in a temporary file gives a finding" 1 in_repo 
 expect_out "the finding names the file, the line and the rule" "token.txt:1  rule github-pat"
 expect_no_out "the output does not contain the token" "$token"
 
+echo "# image layers: plain, gzip, unreadable"
+# A docker command that knows the images "base" and "app" of one directory:
+# the RootFS digests and the archive of docker save. No daemon is used.
+mkdir "$work/img" "$work/img/bin"
+cat >"$work/img/bin/docker" <<'SH'
+#!/bin/sh
+case "$1 $2" in
+    "image inspect") [ "$3" != -f ] || cat "$IMG_DIR/$5.rootfs" ;;
+    "save -o") cp "$IMG_DIR/$4.tar" "$3" ;;
+    *) exit 1 ;;
+esac
+SH
+chmod +x "$work/img/bin/docker"
+# make_image <base form> <add-on form> <add-on directory>: form plain, gzip or
+# cut (a gzip layer without its end).
+img_layer() {
+    (cd "$3" && tar -cf "$work/img/$1.plain" -- *)
+    printf 'sha256:%s\n' "$(python3 -c 'import hashlib, sys
+print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$work/img/$1.plain")" >>"$work/img/app.rootfs"
+    case $2 in
+        plain) cp "$work/img/$1.plain" "$work/img/$1" ;;
+        gzip) gzip -c "$work/img/$1.plain" >"$work/img/$1" ;;
+        cut) gzip -c "$work/img/$1.plain" | head -c 60 >"$work/img/$1" ;;
+    esac
+}
+make_image() {
+    : >"$work/img/app.rootfs"
+    img_layer l1 "$1" "$work/img/base"
+    cp "$work/img/app.rootfs" "$work/img/base.rootfs"
+    img_layer l2 "$2" "$3"
+    printf '[{"Config":"c","Layers":["l1"]}]\n' >"$work/img/manifest.json"
+    tar -cf "$work/img/base.tar" -C "$work/img" manifest.json l1
+    printf '[{"Config":"c","Layers":["l1","l2"]}]\n' >"$work/img/manifest.json"
+    tar -cf "$work/img/app.tar" -C "$work/img" manifest.json l1 l2
+}
+scan_layers() { IMG_DIR=$work/img PATH=$work/img/bin:$PATH sh "$scan" image app base; }
+: >"$tool/uv.lock"
+# The add-on layer "cache" holds only the Python cache of a module of the base.
+py=usr/local/lib/python3.13
+mkdir -p "$work/img/base/$py" "$work/img/cache/$py/__pycache__" "$work/img/leak/app"
+printf 'x = 1\n' >"$work/img/base/$py/net.py"
+printf 'net = "%s"\n' "$host_ip" >"$work/img/cache/$py/__pycache__/net.cpython-313.pyc"
+printf 'api = "%s"\n' "$token" >"$work/img/leak/app/token.txt"
+make_image plain plain "$work/img/cache"
+expect_status "image: plain base layer: the cache of a base module is accepted" 0 scan_layers
+cp "$work/out" "$work/img/out.plain"
+make_image gzip plain "$work/img/cache"
+expect_status "image: gzip base layer: the cache of a base module is accepted" 0 scan_layers
+cp "$work/out" "$work/img/out.gzip"
+expect_status "image: gzip base layer: same output as with a plain layer" 0 cmp "$work/img/out.gzip" "$work/img/out.plain"
+make_image gzip gzip "$work/img/leak"
+expect_status "image: a token in a gzip add-on layer is a finding" 1 scan_layers
+expect_out "image: the finding names the file in the layer" "app/token.txt:1  rule github-pat"
+make_image cut gzip "$work/img/cache"
+expect_status "image: an unreadable base layer stops the scan" 2 scan_layers
+make_image gzip cut "$work/img/leak"
+expect_status "image: an unreadable add-on layer stops the scan" 2 scan_layers
+rm "$tool/uv.lock"
+
 echo "# fixture allowlist (Bearer)"
 # The exact dummy value of the Pi extension fixture is accepted; a Bearer
 # token of real shape in the same command is not.
@@ -326,6 +385,16 @@ old_commit=$(g -C "$work/hist" rev-parse --short=12 HEAD)
 g -C "$work/hist" rm -q old.txt
 g -C "$work/hist" commit -q -m "remove token"
 expect_status "history: tree is clean now" 0 in_repo "$work/hist" sh "$scan" tree
+# Git settings that leave content out of a patch or change its form.
+new_repo "$work/gitconf"
+printf 'x = "%s"\n' "$token" >"$work/gitconf/README"
+g -C "$work/gitconf" commit -q --amend -a -m init
+g -C "$work/gitconf" config log.showRoot false
+g -C "$work/gitconf" config diff.noprefix true
+g -C "$work/gitconf" config format.pretty oneline
+expect_status "history: the Git configuration does not hide a token" 1 in_repo "$work/gitconf" sh "$scan" history
+expect_out "history: the finding names the file and the commit" \
+    "README:1  rule github-pat  commit $(g -C "$work/gitconf" rev-parse --short=12 HEAD)"
 expect_status "history: token in an old commit gives a finding" 1 in_repo "$work/hist" sh "$scan" history
 expect_out "history: the finding names the commit" "old.txt:1  rule github-pat  commit $old_commit"
 expect_no_out "history: the output does not contain the token" "$token"
@@ -364,6 +433,15 @@ expect_out "gitleaks:allow does not hide a secret" "a.txt:1  rule github-pat"
 expect_out "gitleaks:allow does not hide a host value" "a.txt:2  rule host-value-private-192"
 expect_status "gitleaks:allow, staged: finding" 1 in_repo "$work/allow" sh "$scan" staged
 expect_out "gitleaks:allow, staged: the secret" "a.txt:1  rule github-pat"
+# A variable of the environment does not hide it. The file has the fingerprint
+# that Betterleaks reads: the SHA-256 of the secret.
+printf '%s' "$token" | python3 -c 'import hashlib, sys
+print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())' >"$work/fingerprints"
+for m in tree staged; do
+    expect_status "ignore file of the environment, $m: finding" 1 in_repo "$work/allow" \
+        env BETTERLEAKS_IGNORE_FILE="$work/fingerprints" sh "$scan" $m
+    expect_out "ignore file of the environment, $m: the secret" "a.txt:1  rule github-pat"
+done
 g -C "$work/allow" commit -q -m allow
 allow_commit=$(g -C "$work/allow" rev-parse HEAD)
 # A tracked .gitleaksignore with the fingerprint of the finding.
@@ -441,6 +519,34 @@ expect_status "absent binary: exit 2" 2 in_repo "$work/enc" env BETTERLEAKS_BIN=
 expect_out "absent binary: the message" "no Betterleaks binary $work/absent"
 expect_status "other version: exit 2" 2 in_repo "$work/enc" env BETTERLEAKS_BIN="$work/old-betterleaks" sh "$scan" tree
 expect_out "other version: the message" "Betterleaks binary is 1.8.0, need"
+
+# A scan that did not complete is an error and not a clean result. An unknown
+# field in the rule file is an error too: a wrong "condition" without it widens
+# an allowlist.
+cat >"$work/cut-betterleaks" <<'SH'
+#!/bin/sh
+"$REAL_BETTERLEAKS" "$@" || exit
+while [ $# -gt 0 ]; do [ "$1" != --output ] || cut=$2; shift; done
+[ -z "${cut:-}" ] || { sed "$CUT" "$cut" >"$cut.part" && mv "$cut.part" "$cut"; }
+SH
+chmod +x "$work/cut-betterleaks"
+new_repo "$work/one"
+# The same choice as select_engine in scripts/scan.sh.
+real=${BETTERLEAKS_BIN:-betterleaks}
+pinned=betterleaks-$(sed -n 's/^BETTERLEAKS_VERSION=//p' "$scan")
+if [ "$real" = betterleaks ] && command -v "$pinned" >/dev/null 2>&1; then real=$pinned; fi
+for m in tree history; do
+    # shellcheck disable=SC2016 # $d is the last line for sed
+    for cut in '$d' 's/"state":"complete"/"state":"incomplete"/'; do
+        expect_status "report of an incomplete scan ($cut), $m: exit 2" 2 in_repo "$work/one" \
+            env CUT="$cut" REAL_BETTERLEAKS="$real" \
+            BETTERLEAKS_BIN="$work/cut-betterleaks" sh "$scan" $m
+    done
+done
+cp "$tool/.gitleaks.toml" "$work/rules.saved"
+printf '\n[[allowlists]]\nconditions = "AND"\npaths = ["x"]\nregexes = ["x"]\n' >>"$tool/.gitleaks.toml"
+expect_status "unknown field in .gitleaks.toml: exit 2" 2 in_repo "$work/one" sh "$scan" tree
+cp "$work/rules.saved" "$tool/.gitleaks.toml"
 
 echo "# archives, dumps, bundles, messages, names, symlinks"
 new_repo "$work/arc"
@@ -547,7 +653,9 @@ mkdir -p "$up/docs" "$up/tests"
 printf 'server: http://%s:8080/\n' "$ip10" >"$up/docs/up.md"
 printf 'name: %s\n' "$host_name" >"$up/tests/home.md"
 printf 'x = "%s"\n' "$token" >"$up/old-token.txt"
-gzip -c "$up/README" >"$up/docs/demo.gz"
+# The archive holds the private address too: Betterleaks names it
+# docs/demo.gz!up.md, and the accepted archive covers it.
+tar -czf "$up/docs/demo.gz" -C "$up/docs" up.md
 g -C "$up" add .
 g -C "$up" commit -q -m "upstream 1"
 up_first=$(g -C "$up" rev-parse HEAD)
@@ -576,7 +684,7 @@ expect_status "upstream: a home pattern in an upstream file fails" 1 in_repo "$u
 expect_out "upstream: the home pattern is reported" "FAIL  host value  tests/home.md:1  rule host-value-local-2"
 expect_no_out "upstream: the private address of the upstream file is accepted" "docs/up.md"
 expect_no_out "upstream: the archive of the exact entry is accepted" "docs/demo.gz"
-expect_out "upstream: the accepted findings are counted" "2 finding(s) in upstream content accepted (v1.0.0, base commit)"
+expect_out "upstream: the accepted findings are counted" "3 finding(s) in upstream content accepted (v1.0.0, base commit)"
 mv "$up/.local/host-values.deny" "$work/up-deny.saved"
 expect_status "upstream: without the local deny list the upstream files pass at level fail" 0 \
     in_repo "$up" sh "$us" --level fail tree
@@ -597,11 +705,13 @@ cp "$up/docs/demo.gz" "$up/docs/copy.gz"
 g -C "$up" add docs/copy.gz
 expect_status "upstream: a copy of the archive at another path fails" 1 in_repo "$up" sh "$us" --level fail tree
 expect_out "upstream: the copy is a policy finding" "FAIL  policy  docs/copy.gz  rule policy-archive"
+expect_out "upstream: the address in the copy is reported" "docs/copy.gz!up.md:1  rule host-value-private-10"
 g -C "$up" rm -q --cached docs/copy.gz
 rm "$up/docs/copy.gz"
-printf 'other\n' | gzip -c >"$up/docs/demo.gz"
+tar -czf "$up/docs/demo.gz" -C "$up" docs/up.md
 expect_status "upstream: a changed archive fails" 1 in_repo "$up" sh "$us" --level fail tree
 expect_out "upstream: the changed archive is a policy finding" "FAIL  policy  docs/demo.gz  rule policy-archive"
+expect_out "upstream: the address in the changed archive is reported" "docs/demo.gz!docs/up.md:1  rule host-value-private-10"
 g -C "$up" checkout -q -- docs/demo.gz
 expect_status "upstream: history without a range skips the upstream commits" 0 in_repo "$up" sh "$us" history
 expect_out "upstream: history counts the local commit only" "1 commit(s)"
@@ -617,7 +727,7 @@ g -C "$up" rm -q docs/up.md docs/demo.gz
 g -C "$up" commit -q -m "local: remove"
 g -C "$up" checkout -q "$up_commit" -- docs/up.md docs/demo.gz
 expect_status "upstream: restored upstream files, staged: accepted" 0 in_repo "$up" sh "$us" --level fail staged
-expect_out "upstream: staged counts the accepted findings" "2 finding(s) in upstream content accepted"
+expect_out "upstream: staged counts the accepted findings" "3 finding(s) in upstream content accepted"
 g -C "$up" commit -q -m "local: restore"
 expect_status "upstream: restored upstream files, history: accepted" 0 in_repo "$up" sh "$us" --level fail history
 expect_out "upstream: history counts the accepted findings" "2 finding(s) in upstream content accepted"
